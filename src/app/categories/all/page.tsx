@@ -31,3 +31,4 @@ export default async function AllCategoriesPage() {
   );
 }
 
+export const runtime = 'edge';

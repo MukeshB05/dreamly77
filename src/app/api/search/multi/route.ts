@@ -1,39 +1,26 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getApiKey, getBaseUrl } from '@/lib/env';
-
+import { searchMulti } from '@/lib/tmdb';
 
 export async function GET(request: NextRequest) {
   const searchParams = request.nextUrl.searchParams;
   const query = searchParams.get('q');
-  const page = searchParams.get('page') || '1';
+  const page = Number(searchParams.get('page') || '1') || 1;
 
   if (!query) {
-    return NextResponse.json({ results: [], total_pages: 0 });
+    return NextResponse.json({ results: [], total_pages: 0, total_results: 0, page });
   }
 
-  try {
-    const response = await fetch(
-      `${getBaseUrl()}/search/multi?api_key=${getApiKey()}&query=${encodeURIComponent(query)}&page=${page}`
-    );
+  const data = await searchMulti(query, page);
+  const filtered = (Array.isArray(data?.results) ? data.results : []).filter(
+    (item) => item.media_type === 'movie' || item.media_type === 'tv'
+  );
 
-    if (!response.ok) {
-      throw new Error('TMDB API Error');
-    }
-
-    const data = await response.json();
-    const filtered = data.results.filter(
-      (item: { media_type: string }) =>
-        item.media_type === 'movie' || item.media_type === 'tv'
-    );
-
-    return NextResponse.json({
-      results: filtered,
-      total_pages: data.total_pages,
-      total_results: data.total_results,
-      page: data.page,
-    });
-  } catch {
-    return NextResponse.json({ results: [], total_pages: 0 }, { status: 500 });
-  }
+  return NextResponse.json({
+    results: filtered,
+    total_pages: data?.total_pages || 0,
+    total_results: data?.total_results || 0,
+    page: data?.page || page,
+  });
 }
 
+export const runtime = 'edge';

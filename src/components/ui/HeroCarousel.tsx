@@ -42,25 +42,32 @@ export function HeroCarousel({ items, autoPlayInterval = 6000 }: HeroCarouselPro
   }, [displayItems.length]);
 
   useEffect(() => {
+    if (displayItems.length === 0) return;
+    let cancelled = false;
     displayItems.forEach(async (item) => {
       const mediaType = getMediaType(item);
       try {
         const res = await fetch(`/api/images/${mediaType}/${item.id}`);
+        if (!res.ok) return;
         const data = await res.json();
-        if (data.logo) {
+        if (!cancelled && data?.logo) {
           setLogos((prev) => ({ ...prev, [item.id]: data.logo }));
         }
       } catch {
         // Silently fail
       }
     });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
-    if (isPaused) return;
+    if (isPaused || displayItems.length <= 1) return;
     const timer = setInterval(goToNext, autoPlayInterval);
     return () => clearInterval(timer);
-  }, [isPaused, goToNext, autoPlayInterval]);
+  }, [isPaused, goToNext, autoPlayInterval, displayItems.length]);
 
   const currentItem = displayItems[currentIndex];
   if (!currentItem) return null;

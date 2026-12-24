@@ -12,13 +12,18 @@ export async function GET(
     return NextResponse.json({ logo: null }, { status: 400 });
   }
 
+  const apiKey = getApiKey();
+  if (!apiKey) {
+    return NextResponse.json({ logo: null });
+  }
+
   try {
     const response = await fetch(
-      `${getBaseUrl()}/${type}/${id}/images?api_key=${getApiKey()}`
+      `${getBaseUrl()}/${type}/${id}/images?api_key=${apiKey}`
     );
 
     if (!response.ok) {
-      throw new Error('TMDB API Error');
+      return NextResponse.json({ logo: null });
     }
 
     const data = await response.json();
@@ -31,7 +36,8 @@ export async function GET(
 
     return NextResponse.json({ logo });
   } catch {
-    return NextResponse.json({ logo: null }, { status: 500 });
+    return NextResponse.json({ logo: null });
   }
 }
 
+export const runtime = 'edge';

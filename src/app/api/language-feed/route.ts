@@ -37,9 +37,9 @@ export async function GET(request: NextRequest) {
       { results },
       { headers: { 'Cache-Control': 'public, s-maxage=1800, stale-while-revalidate=3600' } }
     );
-  } catch (error) {
-    console.error('language-feed error:', error);
-    return NextResponse.json({ results: [] }, { status: 500 });
+  } catch {
+    return NextResponse.json({ results: [] });
   }
 }
 
+export const runtime = 'edge';

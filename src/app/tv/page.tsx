@@ -201,3 +201,4 @@ export default function TVShowsPage() {
   );
 }
 
+export const runtime = 'edge';

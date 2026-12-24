@@ -36,3 +36,4 @@ export default async function AllGenresPage() {
   );
 }
 
+export const runtime = 'edge';

@@ -1,6 +1,6 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
-  output: 'standalone',
+  ...(process.env.CF_PAGES ? {} : { output: 'standalone' }),
   images: { unoptimized: true },
 };
 

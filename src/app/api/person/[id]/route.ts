@@ -12,13 +12,18 @@ export async function GET(
     return NextResponse.json({ error: 'Invalid person id' }, { status: 400 });
   }
 
+  const apiKey = getApiKey();
+  if (!apiKey) {
+    return NextResponse.json({ error: 'Person unavailable' }, { status: 404 });
+  }
+
   try {
     const response = await fetch(
-      `${getBaseUrl()}/person/${personId}?api_key=${getApiKey()}&append_to_response=combined_credits,images`
+      `${getBaseUrl()}/person/${personId}?api_key=${apiKey}&append_to_response=combined_credits,images`
     );
 
     if (!response.ok) {
-      throw new Error('TMDB API Error');
+      return NextResponse.json({ error: 'Person not found' }, { status: 404 });
     }
 
     const data = await response.json();
@@ -28,3 +33,4 @@ export async function GET(
   }
 }
 
+export const runtime = 'edge';

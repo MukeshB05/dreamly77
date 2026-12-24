@@ -46,3 +46,4 @@ export default async function TVGenrePage({ params }: GenrePageProps) {
   );
 }
 
+export const runtime = 'edge';

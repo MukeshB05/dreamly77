@@ -15,8 +15,13 @@ export async function GET(
 
   const mediaType = params.type === 'tv' ? 'tv' : 'movie';
 
+  const apiKey = getApiKey();
+  if (!apiKey) {
+    return NextResponse.json({ results: [], total_pages: 0, total_results: 0, page: Number(page) || 1 });
+  }
+
   const queryParams = new URLSearchParams({
-    api_key: getApiKey(),
+    api_key: apiKey,
     page,
     sort_by: sort,
   });
@@ -39,24 +44,27 @@ export async function GET(
     );
 
     if (!response.ok) {
-      throw new Error('TMDB API Error');
+      return NextResponse.json({ results: [], total_pages: 0, total_results: 0, page: Number(page) || 1 });
     }
 
     const data = await response.json();
 
-    const results = data.results.map((item: Record<string, unknown>) => ({
-      ...item,
-      media_type: mediaType,
-    }));
+    const results = Array.isArray(data?.results)
+      ? data.results.map((item: Record<string, unknown>) => ({
+          ...item,
+          media_type: mediaType,
+        }))
+      : [];
 
     return NextResponse.json({
       results,
-      total_pages: data.total_pages,
-      total_results: data.total_results,
-      page: data.page,
+      total_pages: data?.total_pages || 0,
+      total_results: data?.total_results || 0,
+      page: data?.page || Number(page) || 1,
     });
   } catch {
-    return NextResponse.json({ results: [], total_pages: 0 }, { status: 500 });
+    return NextResponse.json({ results: [], total_pages: 0, total_results: 0, page: Number(page) || 1 });
   }
 }
 
+export const runtime = 'edge';

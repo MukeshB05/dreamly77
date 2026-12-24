@@ -273,3 +273,4 @@ export default async function MoviePage({ params }: MoviePageProps) {
   );
 }
 
+export const runtime = 'edge';

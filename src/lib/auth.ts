@@ -103,10 +103,10 @@ export async function deleteSession(sessionId: string): Promise<boolean> {
 
 // Get avatar URL
 export function getAvatarUrl(user: TMDBUser): string {
-  if (user.avatar.tmdb.avatar_path) {
+  if (user?.avatar?.tmdb?.avatar_path) {
     return `https://image.tmdb.org/t/p/w185${user.avatar.tmdb.avatar_path}`;
   }
-  if (user.avatar.gravatar.hash) {
+  if (user?.avatar?.gravatar?.hash) {
     return `https://www.gravatar.com/avatar/${user.avatar.gravatar.hash}?s=185`;
   }
   return '/logo.png';

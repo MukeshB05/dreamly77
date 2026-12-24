@@ -101,3 +101,4 @@ export default function SearchPage({ searchParams }: SearchPageProps) {
   );
 }
 
+export const runtime = 'edge';

@@ -25,11 +25,12 @@ export async function GET() {
   }
 
   result.hint = !result.keyPresent
-    ? 'TMDB_API_KEY is not visible to the running app. See DEPLOY.md (Cloudflare + wrangler.toml).'
+    ? 'TMDB_API_KEY is not set in environment variables. Add a valid 32-character TMDB v3 API key and restart the app.'
     : result.tmdbOk
-      ? 'Key works. If rows are still empty, redeploy and hard-refresh.'
-      : 'Key is present but TMDB rejected it (401 = wrong/revoked key).';
+      ? 'Key works. If rows are still empty, restart the server and hard-refresh.'
+      : `Key is present (${result.keyLength} chars) but TMDB rejected it (HTTP ${result.tmdbStatus ?? 'error'}). A valid TMDB v3 API key is 32 characters long.`;
 
   return NextResponse.json(result, { headers: { 'Cache-Control': 'no-store' } });
 }
 
+export const runtime = 'edge';

@@ -36,3 +36,4 @@ export default async function AllStudiosPage() {
   );
 }
 
+export const runtime = 'edge';

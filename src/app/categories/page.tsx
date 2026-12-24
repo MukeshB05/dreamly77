@@ -85,3 +85,4 @@ export default async function CategoriesPage() {
   );
 }
 
+export const runtime = 'edge';

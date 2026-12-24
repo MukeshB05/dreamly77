@@ -41,9 +41,14 @@ export function MoreLikeThis({ mediaId, mediaType, initialItems }: MoreLikeThisP
       const response = await fetch(
         `/api/more-like-this?id=${mediaId}&type=${mediaType}&page=${nextPage}&source=${source}`
       );
+      if (!response.ok) {
+        setHasMore(false);
+        return;
+      }
       const data = await response.json();
+      const results: MediaItem[] = Array.isArray(data?.results) ? data.results : [];
 
-      if (data.results.length === 0) {
+      if (results.length === 0) {
         // If recommendations are exhausted, switch to similar
         if (source === 'recommendations') {
           setSource('similar');
@@ -52,14 +57,19 @@ export function MoreLikeThis({ mediaId, mediaType, initialItems }: MoreLikeThisP
           const similarResponse = await fetch(
             `/api/more-like-this?id=${mediaId}&type=${mediaType}&page=1&source=similar`
           );
+          if (!similarResponse.ok) {
+            setHasMore(false);
+            return;
+          }
           const similarData = await similarResponse.json();
+          const similarResults: MediaItem[] = Array.isArray(similarData?.results) ? similarData.results : [];
 
-          if (similarData.results.length === 0) {
+          if (similarResults.length === 0) {
             setHasMore(false);
           } else {
             setItems((prev) => {
               const existingIds = new Set(prev.map((item) => item.id));
-              const newItems = similarData.results.filter(
+              const newItems = similarResults.filter(
                 (item: MediaItem) => !existingIds.has(item.id)
               );
               return [...prev, ...newItems];
@@ -71,14 +81,14 @@ export function MoreLikeThis({ mediaId, mediaType, initialItems }: MoreLikeThisP
       } else {
         setItems((prev) => {
           const existingIds = new Set(prev.map((item) => item.id));
-          const newItems = data.results.filter(
+          const newItems = results.filter(
             (item: MediaItem) => !existingIds.has(item.id)
           );
           return [...prev, ...newItems];
         });
         setPage(nextPage);
 
-        if (nextPage >= data.total_pages) {
+        if (nextPage >= (data?.total_pages || 0)) {
           if (source === 'recommendations') {
             setSource('similar');
             setPage(1);

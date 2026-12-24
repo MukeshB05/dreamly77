@@ -25,27 +25,32 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: 'Invalid source' }, { status: 400 });
   }
 
+  const apiKey = getApiKey();
+  if (!apiKey) {
+    return NextResponse.json({ results: [], page: Number(page), total_pages: 0, total_results: 0 });
+  }
+
   try {
-    const endpoint = `${getBaseUrl()}/${type}/${id}/${source}?api_key=${getApiKey()}&page=${page}`;
+    const endpoint = `${getBaseUrl()}/${type}/${id}/${source}?api_key=${apiKey}&page=${page}`;
     const response = await fetch(endpoint, {
       next: { revalidate: 3600 },
     });
 
     if (!response.ok) {
-      throw new Error(`TMDB API Error: ${response.status}`);
+      return NextResponse.json({ results: [], page: Number(page), total_pages: 0, total_results: 0 });
     }
 
     const data = await response.json();
 
     return NextResponse.json({
-      results: data.results || [],
-      page: data.page || 1,
-      total_pages: data.total_pages || 1,
-      total_results: data.total_results || 0,
+      results: Array.isArray(data?.results) ? data.results : [],
+      page: data?.page || Number(page),
+      total_pages: data?.total_pages || 0,
+      total_results: data?.total_results || 0,
     });
-  } catch (error) {
-    console.error('More like this API error:', error);
-    return NextResponse.json({ error: 'Failed to fetch data' }, { status: 500 });
+  } catch {
+    return NextResponse.json({ results: [], page: Number(page), total_pages: 0, total_results: 0 });
   }
 }
 
+export const runtime = 'edge';

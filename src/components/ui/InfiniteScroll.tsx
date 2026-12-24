@@ -35,13 +35,14 @@ interface InfiniteScrollProps {
     total_pages: number;
   }>;
   mediaType?: 'movie' | 'tv';
+  totalPages?: number;
 }
 
-export function InfiniteScroll({ initialItems, fetchMore, mediaType }: InfiniteScrollProps) {
+export function InfiniteScroll({ initialItems, fetchMore, mediaType, totalPages }: InfiniteScrollProps) {
   const [items, setItems] = useState(initialItems);
   const [page, setPage] = useState(1);
   const [isLoading, setIsLoading] = useState(false);
-  const [hasMore, setHasMore] = useState(true);
+  const [hasMore, setHasMore] = useState(totalPages === undefined ? initialItems.length > 0 : totalPages > 1);
   const loaderRef = useRef<HTMLDivElement>(null);
 
   const loadMore = useCallback(async () => {
@@ -51,16 +52,19 @@ export function InfiniteScroll({ initialItems, fetchMore, mediaType }: InfiniteS
     try {
       const nextPage = page + 1;
       const data = await fetchMore(nextPage);
+      const results = Array.isArray(data?.results) ? data.results : [];
 
-      if (data.results.length === 0 || nextPage >= data.total_pages) {
-        setHasMore(false);
-      } else {
+      if (results.length > 0) {
         setItems((prev) => {
           const existingIds = new Set(prev.map((item) => item.id));
-          const newItems = data.results.filter((item) => !existingIds.has(item.id));
+          const newItems = results.filter((item) => !existingIds.has(item.id));
           return [...prev, ...newItems];
         });
         setPage(nextPage);
+      }
+
+      if (results.length === 0 || nextPage >= (data?.total_pages || 0)) {
+        setHasMore(false);
       }
     } catch {
       setHasMore(false);

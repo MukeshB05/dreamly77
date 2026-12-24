@@ -15,19 +15,24 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: 'Invalid parameters' }, { status: 400 });
   }
 
+  const apiKey = getApiKey();
+  if (!apiKey) {
+    return NextResponse.json({ error: 'No trailer found' }, { status: 404 });
+  }
+
   try {
     const response = await fetch(
-      `${getBaseUrl()}/${mediaType}/${id}/videos?api_key=${getApiKey()}`
+      `${getBaseUrl()}/${mediaType}/${id}/videos?api_key=${apiKey}`
     );
 
     if (!response.ok) {
-      throw new Error('Failed to fetch videos');
+      return NextResponse.json({ error: 'No trailer found' }, { status: 404 });
     }
 
     const data = await response.json();
 
     // Find the best trailer (prefer official trailers, then teasers)
-    const videos = data.results || [];
+    const videos = Array.isArray(data?.results) ? data.results : [];
 
     // Priority: Official Trailer > Trailer > Teaser > Any video
     const trailer =
@@ -51,9 +56,9 @@ export async function GET(request: Request) {
       name: trailer.name,
       type: trailer.type,
     });
-  } catch (error) {
-    console.error('Trailer fetch error:', error);
-    return NextResponse.json({ error: 'Failed to fetch trailer' }, { status: 500 });
+  } catch {
+    return NextResponse.json({ error: 'No trailer found' }, { status: 404 });
   }
 }
 
+export const runtime = 'edge';

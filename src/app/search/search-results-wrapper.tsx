@@ -22,9 +22,11 @@ interface SearchResultsWrapperProps {
 export function SearchResultsWrapper({
   query,
   initialItems,
+  totalPages,
 }: SearchResultsWrapperProps) {
   const fetchMore = async (page: number) => {
     const res = await fetch(`/api/search/multi?q=${encodeURIComponent(query)}&page=${page}`);
+    if (!res.ok) return { results: [], total_pages: 0 };
     return res.json();
   };
 
@@ -32,6 +34,7 @@ export function SearchResultsWrapper({
     <InfiniteScroll
       initialItems={initialItems}
       fetchMore={fetchMore}
+      totalPages={totalPages}
     />
   );
 }

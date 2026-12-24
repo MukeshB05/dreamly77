@@ -41,23 +41,25 @@ export async function GET(request: Request) {
       );
     }
 
+    const apiKey = getApiKey();
+    if (!apiKey) {
+      return NextResponse.json({ results: [], total_pages: 0, total_results: 0, page: Number(page) });
+    }
+
     const response = await fetch(
-      `${endpoint}?api_key=${getApiKey()}&session_id=${encodeURIComponent(sessionId)}&sort_by=created_at.desc&page=${page}`,
+      `${endpoint}?api_key=${apiKey}&session_id=${encodeURIComponent(sessionId)}&sort_by=created_at.desc&page=${page}`,
       { next: { revalidate: 60 } }
     );
 
     if (!response.ok) {
-      throw new Error('Failed to fetch list');
+      return NextResponse.json({ results: [], total_pages: 0, total_results: 0, page: Number(page) });
     }
 
     const data = await response.json();
     return NextResponse.json(data);
-  } catch (error) {
-    console.error('List fetch error:', error);
-    return NextResponse.json(
-      { error: 'Failed to fetch list' },
-      { status: 500 }
-    );
+  } catch {
+    return NextResponse.json({ results: [], total_pages: 0, total_results: 0, page: 1 });
   }
 }
 
+export const runtime = 'edge';

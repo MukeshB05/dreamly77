@@ -13,19 +13,19 @@ export async function GET(request: NextRequest) {
   const id = parseInt(idStr, 10);
   const season = parseInt(seasonStr, 10);
 
-  if (isNaN(id) || isNaN(season)) {
+  if (isNaN(id) || isNaN(season) || id <= 0 || season < 0) {
     return NextResponse.json({ error: 'Invalid id or season parameter' }, { status: 400 });
   }
 
   try {
     const data = await getTVSeasonDetails(id, season);
-    if (!data || !data.episodes) {
+    if (!data || !Array.isArray(data.episodes)) {
       return NextResponse.json({ error: 'Season episodes not found' }, { status: 404 });
     }
     return NextResponse.json(data);
-  } catch (error) {
-    console.error(`Failed to fetch season ${season} for tv ${id}:`, error);
+  } catch {
     return NextResponse.json({ error: 'Failed to fetch season details' }, { status: 500 });
   }
 }
 
+export const runtime = 'edge';

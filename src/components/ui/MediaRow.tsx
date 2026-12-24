@@ -34,6 +34,10 @@ export function MediaRow({ title, items, href, variant = 'poster' }: MediaRowPro
     }
   };
 
+  if (!items || items.length === 0) {
+    return null;
+  }
+
   return (
     <section className="relative group/section">
       <div className="flex items-center justify-between mb-4 px-4 md:px-8 lg:px-12">
@@ -78,7 +82,7 @@ export function MediaRow({ title, items, href, variant = 'poster' }: MediaRowPro
         >
           {items.map((item, index) => (
             <motion.div
-              key={item.id}
+              key={`${item.media_type || 'm'}-${item.id}`}
               initial={{ opacity: 0, y: 20 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.3, delay: Math.min(index * 0.03, 0.2) }}

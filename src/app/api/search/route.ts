@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getApiKey, getBaseUrl } from '@/lib/env';
-
+import { searchMulti } from '@/lib/tmdb';
 
 export async function GET(request: NextRequest) {
   const searchParams = request.nextUrl.searchParams;
@@ -10,25 +9,12 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ results: [] });
   }
 
-  try {
-    const response = await fetch(
-      `${getBaseUrl()}/search/multi?api_key=${getApiKey()}&query=${encodeURIComponent(query)}&page=1`
-    );
+  const data = await searchMulti(query, 1);
+  const filtered = (Array.isArray(data?.results) ? data.results : [])
+    .filter((item) => item.media_type === 'movie' || item.media_type === 'tv')
+    .slice(0, 8);
 
-    if (!response.ok) {
-      throw new Error('TMDB API Error');
-    }
-
-    const data = await response.json();
-    const filtered = data.results
-      .filter((item: { media_type: string }) =>
-        item.media_type === 'movie' || item.media_type === 'tv'
-      )
-      .slice(0, 8);
-
-    return NextResponse.json({ results: filtered });
-  } catch {
-    return NextResponse.json({ results: [] }, { status: 500 });
-  }
+  return NextResponse.json({ results: filtered });
 }
 
+export const runtime = 'edge';

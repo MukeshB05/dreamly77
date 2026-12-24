@@ -200,10 +200,7 @@ export function StreamingSection({
     setLoadingEpisodes(true);
 
     fetch(`/api/tv/season?id=${mediaId}&season=${selectedSeason}`)
-      .then((res) => {
-        if (!res.ok) throw new Error('Failed to fetch season');
-        return res.json();
-      })
+      .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (!mounted) return;
         if (data && Array.isArray(data.episodes)) {
@@ -211,7 +208,7 @@ export function StreamingSection({
           setEpisodes(data.episodes);
         }
       })
-      .catch((err) => console.error('Failed to load season episodes:', err))
+      .catch(() => {})
       .finally(() => {
         if (mounted) setLoadingEpisodes(false);
       });

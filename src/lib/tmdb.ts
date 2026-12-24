@@ -13,9 +13,16 @@ import {
 import { getApiKey, getBaseUrl } from '@/lib/env';
 
 
+let warnedUnauthorized = false;
+
 async function fetchTMDB<T>(endpoint: string, params: Record<string, string> = {}): Promise<T> {
+  const apiKey = getApiKey();
+  if (!apiKey) {
+    return getFallbackForEndpoint<T>(endpoint);
+  }
+
   const searchParams = new URLSearchParams({
-    api_key: getApiKey(),
+    api_key: apiKey,
     ...params,
   });
 
@@ -25,13 +32,22 @@ async function fetchTMDB<T>(endpoint: string, params: Record<string, string> = {
     });
 
     if (!response.ok) {
-      console.error(`TMDB API Error: ${response.status} for ${endpoint}`);
+      if (response.status === 401) {
+        if (!warnedUnauthorized) {
+          warnedUnauthorized = true;
+          console.warn(
+            '[d7world] TMDB API returned 401 Unauthorized. Check that TMDB_API_KEY is a valid 32-character TMDB v3 API key.'
+          );
+        }
+      } else {
+        console.warn(`TMDB API Error: ${response.status} for ${endpoint}`);
+      }
       return getFallbackForEndpoint<T>(endpoint);
     }
 
     return response.json();
   } catch (error) {
-    console.error(`TMDB fetch failed for ${endpoint}:`, error);
+    console.warn(`TMDB fetch failed for ${endpoint}:`, error);
     return getFallbackForEndpoint<T>(endpoint);
   }
 }

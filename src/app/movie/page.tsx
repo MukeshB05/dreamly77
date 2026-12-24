@@ -116,3 +116,4 @@ export default function MoviesPage() {
   );
 }
 
+export const runtime = 'edge';

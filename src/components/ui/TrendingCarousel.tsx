@@ -182,11 +182,12 @@ function Carousel({ apiUrl, linkPrefix, isMovie }: CarouselProps) {
         const response = await fetch(apiUrl);
 
         if (!response.ok) {
-          throw new Error(`Failed to fetch ${isMovie ? 'movies' : 'TV shows'}`);
+          setLoading(false);
+          return;
         }
 
         const data = await response.json();
-        const topItems = data.results.slice(0, 10);
+        const topItems = Array.isArray(data?.results) ? data.results.slice(0, 10) : [];
         setItems(topItems);
         setLoading(false);
 
@@ -194,8 +195,7 @@ function Carousel({ apiUrl, linkPrefix, isMovie }: CarouselProps) {
           const initialBg = `${IMAGE_BASE_URL}${topItems[0].backdrop_path || topItems[0].poster_path}`;
           bgImgRef.current.style.backgroundImage = `url(${initialBg})`;
         }
-      } catch (err) {
-        console.error(err);
+      } catch {
         setLoading(false);
       }
     };
