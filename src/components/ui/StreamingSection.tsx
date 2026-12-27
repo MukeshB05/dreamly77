@@ -105,6 +105,14 @@ export function StreamingSection({
   const [isPlaying, setIsPlaying] = useState(false);
   const [autoNext, setAutoNext] = useState(true);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [adShield, setAdShield] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    try {
+      return localStorage.getItem(`${site_name}-ad-shield-v2`) === 'true';
+    } catch {
+      return false;
+    }
+  });
 
   const playerContainerRef = useRef<HTMLDivElement>(null);
   const playerWrapperRef = useRef<HTMLDivElement>(null);
@@ -170,6 +178,18 @@ export function StreamingSection({
     },
     [servers]
   );
+
+  const toggleAdShield = useCallback(() => {
+    setAdShield((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem(`${site_name}-ad-shield-v2`, String(next));
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  }, []);
 
   // ---------- Episodes (all episodes of the selected season) ----------
   const [episodes, setEpisodes] = useState<EpisodeInfo[]>(() =>
@@ -439,6 +459,9 @@ export function StreamingSection({
     if (url && !/autoplay=/i.test(url)) {
       url += `${url.includes('?') ? '&' : '?'}autoplay=1&autoPlay=true`;
     }
+    if (!url || !/^https:\/\//i.test(url)) {
+      return '';
+    }
     return url;
   };
 
@@ -502,10 +525,10 @@ export function StreamingSection({
       {/* Server option + Player (renders only when playing) */}
       {isPlaying && canPlay && (
         <div ref={playerContainerRef} className="space-y-4 scroll-mt-28">
-          <div className="flex flex-wrap items-center justify-end gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-3">
             {/* Auto Next Episode Toggle */}
             {mediaType === 'tv' && (
-              <label className="flex items-center gap-2 cursor-pointer group select-none mr-auto">
+              <label className="flex items-center gap-2 cursor-pointer group select-none">
                 <div className="relative">
                   <input
                     type="checkbox"
@@ -530,42 +553,74 @@ export function StreamingSection({
               </label>
             )}
 
-            <span className="text-white/60 text-sm font-semibold">Server</span>
-            <div className="relative">
-              <select
-                value={activeServer.name}
-                onChange={handleServerChange}
-                className="appearance-none bg-zinc-900/80 hover:bg-zinc-800 text-white px-3.5 py-1.5 pr-8 rounded-xl border border-white/10 hover:border-white/20 focus:border-primary/50 focus:outline-none text-sm font-semibold cursor-pointer transition-colors min-w-[150px]"
+            <div className="flex items-center gap-2 sm:gap-3 ml-auto w-full sm:w-auto justify-end">
+              {/* Optional Ad Shield toggle (off by default because some servers block sandbox) */}
+              <button
+                type="button"
+                onClick={toggleAdShield}
+                aria-pressed={adShield}
+                title={
+                  adShield
+                    ? 'Ad Shield ON (sandbox active): blocks popups & redirects, but some servers refuse to play.'
+                    : 'Ad Shield OFF (default): required by servers that block iframe sandboxing. Turn on to test popup blocking.'
+                }
+                className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl border text-xs sm:text-sm font-semibold whitespace-nowrap transition-all ${
+                  adShield
+                    ? 'bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border-emerald-500/40'
+                    : 'bg-zinc-900/80 hover:bg-zinc-800 text-white/60 hover:text-white border-white/10 hover:border-white/20'
+                }`}
               >
-                {servers.map((srv) => (
-                  <option key={srv.name} value={srv.name} className="bg-zinc-900 text-white">
-                    {srv.label}
-                  </option>
-                ))}
-              </select>
-              <div className="pointer-events-none absolute inset-y-0 right-0 flex items-center px-2.5 text-white/50">
-                <svg className="fill-current h-3.5 w-3.5" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20">
-                  <path d="M9.293 12.95l.707.707L15.657 8l-1.414-1.414L10 10.828 5.757 6.586 4.343 8z" />
+                <svg className="w-4 h-4 shrink-0" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    d="M12 3l7 3v6c0 4.5-3 7.8-7 9-4-1.2-7-4.5-7-9V6l7-3z"
+                  />
+                  {adShield && (
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M9 12l2 2 4-4" />
+                  )}
                 </svg>
-              </div>
-            </div>
+                <span>{adShield ? 'Ad Shield' : 'Shield'}</span>
+              </button>
 
-            {/* Fullscreen button */}
-            <button
-              type="button"
-              onClick={toggleFullscreen}
-              aria-label={isFullscreen ? 'Exit Fullscreen' : 'Enter Fullscreen'}
-              title={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
-              className="flex items-center justify-center p-2 rounded-xl bg-zinc-900/80 hover:bg-zinc-800 text-primary border border-white/10 hover:border-white/20 transition-all hover:scale-105 active:scale-95"
-            >
-              <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
-                {isFullscreen ? (
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5" />
-                ) : (
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />
-                )}
-              </svg>
-            </button>
+              <span className="hidden sm:inline text-white/60 text-sm font-semibold">Server</span>
+              <div className="relative flex-1 sm:flex-none min-w-0">
+                <select
+                  value={activeServer.name}
+                  onChange={handleServerChange}
+                  aria-label="Server"
+                  className="appearance-none w-full bg-zinc-900/80 hover:bg-zinc-800 text-white px-3 sm:px-3.5 py-1.5 pr-8 rounded-xl border border-white/10 hover:border-white/20 focus:border-primary/50 focus:outline-none text-xs sm:text-sm font-semibold cursor-pointer transition-colors sm:min-w-[150px]"
+                >
+                  {servers.map((srv) => (
+                    <option key={srv.name} value={srv.name} className="bg-zinc-900 text-white">
+                      {srv.label}
+                    </option>
+                  ))}
+                </select>
+                <div className="pointer-events-none absolute inset-y-0 right-0 flex items-center px-2.5 text-white/50">
+                  <svg className="fill-current h-3.5 w-3.5" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20">
+                    <path d="M9.293 12.95l.707.707L15.657 8l-1.414-1.414L10 10.828 5.757 6.586 4.343 8z" />
+                  </svg>
+                </div>
+              </div>
+
+              {/* Fullscreen button */}
+              <button
+                type="button"
+                onClick={toggleFullscreen}
+                aria-label={isFullscreen ? 'Exit Fullscreen' : 'Enter Fullscreen'}
+                title={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
+                className="flex shrink-0 items-center justify-center p-2 rounded-xl bg-zinc-900/80 hover:bg-zinc-800 text-primary border border-white/10 hover:border-white/20 transition-all hover:scale-105 active:scale-95"
+              >
+                <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
+                  {isFullscreen ? (
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5" />
+                  ) : (
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />
+                  )}
+                </svg>
+              </button>
+            </div>
           </div>
 
           {/* Video Player */}
@@ -573,15 +628,35 @@ export function StreamingSection({
             ref={playerWrapperRef}
             className="relative w-full aspect-video rounded-2xl overflow-hidden shadow-2xl border border-white/10 bg-zinc-950"
           >
-            <iframe
-              ref={playerIframeRef}
-              key={`player-${activeServer.name}-${selectedSeason}-${selectedEpisode}`}
-              src={embedUrl}
-              className="w-full h-full border-none"
-              allowFullScreen
-              allow="autoplay *; encrypted-media *; fullscreen *; picture-in-picture *"
-            />
+            {embedUrl ? (
+              <iframe
+                ref={playerIframeRef}
+                key={`player-${activeServer.name}-${selectedSeason}-${selectedEpisode}-${adShield ? 'shield' : 'open'}`}
+                src={embedUrl}
+                className="w-full h-full border-none"
+                allowFullScreen
+                referrerPolicy="no-referrer"
+                allow="autoplay *; encrypted-media *; fullscreen *; picture-in-picture *"
+                {...(adShield
+                  ? {
+                      sandbox:
+                        'allow-scripts allow-same-origin allow-forms allow-presentation allow-orientation-lock',
+                    }
+                  : {})}
+              />
+            ) : (
+              <div className="flex h-full w-full items-center justify-center text-sm text-white/60">
+                No compatible server available. Please select another server.
+              </div>
+            )}
           </div>
+
+          {/* Brief Ad Shield note */}
+          <p className="text-xs text-white/45 text-right">
+            {adShield
+              ? 'Ad Shield (sandbox) is on. If a server says playback is blocked, turn Shield off.'
+              : 'For ad-free playback on servers that block sandboxing, use Brave Browser, uBlock Origin, or AdGuard DNS.'}
+          </p>
         </div>
       )}
 

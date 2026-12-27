@@ -368,8 +368,9 @@ function PlayContent() {
         <div className="w-full h-full">
           <div className="plyr__video-embed h-full" id="player">
             <iframe
-              src={`https://www.youtube.com/embed/${videoKey}?iv_load_policy=3&modestbranding=1&playsinline=1&showinfo=0&rel=0&enablejsapi=1`}
+              src={`https://www.youtube-nocookie.com/embed/${videoKey}?iv_load_policy=3&modestbranding=1&playsinline=1&showinfo=0&rel=0&enablejsapi=1`}
               allowFullScreen
+              referrerPolicy="strict-origin-when-cross-origin"
               allow="autoplay; fullscreen; picture-in-picture"
               className="w-full h-full border-0"
             />

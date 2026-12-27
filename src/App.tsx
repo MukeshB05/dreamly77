@@ -3,7 +3,7 @@ import { BrowserRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { Header } from '@/components/layout/Header';
 import { Footer } from '@/components/layout/Footer';
 import { AuthProvider } from '@/contexts/AuthContext';
-import { OneFlixCompanion, AdBlockNoticeModal } from '@/components/ui';
+import { OneFlixCompanion } from '@/components/ui';
 import { HomePage } from '@/pages/HomePage';
 
 const MoviesPage = lazy(() => import('@/pages/MoviesPage').then((m) => ({ default: m.MoviesPage })));
@@ -73,7 +73,6 @@ export function App() {
           </main>
           <Footer />
           <OneFlixCompanion />
-          <AdBlockNoticeModal />
         </div>
       </AuthProvider>
     </BrowserRouter>
