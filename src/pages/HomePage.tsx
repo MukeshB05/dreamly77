@@ -15,6 +15,7 @@ import {
 import { SplashProvider } from '@/components/layout/SplashProvider';
 import { MOVIE_STUDIOS, TV_NETWORKS } from '@/lib/tmdb';
 import type { Movie, TVShow } from '@/types/tmdb';
+import { fetchCachedJson, getCachedJson } from '@/lib/client-cache';
 import { site_brand } from '../../config.js';
 
 interface HomeData {
@@ -41,19 +42,24 @@ interface HomeData {
 const asMovies = (items: Movie[] = []) => items.map((m) => ({ ...m, media_type: 'movie' as const }));
 const asTV = (items: TVShow[] = []) => items.map((t) => ({ ...t, media_type: 'tv' as const }));
 
+const HOME_URL = '/api/page/home';
+
 export function HomePage() {
-  const [data, setData] = useState<HomeData | null>(null);
-  const [loading, setLoading] = useState(true);
+  const cached = getCachedJson<HomeData>(HOME_URL);
+  const [data, setData] = useState<HomeData | null>(cached);
+  const [loading, setLoading] = useState(!cached);
 
   useEffect(() => {
     let active = true;
     document.title = `${site_brand} - Watch Movies, TV Shows & Web Series Online`;
-    fetch('/api/page/home')
-      .then((res) => (res.ok ? res.json() : null))
+    if (getCachedJson<HomeData>(HOME_URL)) {
+      setLoading(false);
+      return;
+    }
+    fetchCachedJson<HomeData>(HOME_URL)
       .then((json) => {
         if (active && json) setData(json);
       })
-      .catch(() => {})
       .finally(() => {
         if (active) setLoading(false);
       });

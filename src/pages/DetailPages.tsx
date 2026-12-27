@@ -6,6 +6,7 @@ import { CastRow, CircularRating, MoreLikeThis, StreamingSection } from '@/compo
 import { NotFoundPage } from './NotFoundPage';
 import type { MovieDetails, TVShowDetails } from '@/types/tmdb';
 import { IconLoader2 } from '@tabler/icons-react';
+import { fetchCachedJson, getCachedJson } from '@/lib/client-cache';
 import { site_brand } from '../../config.js';
 
 const formatBudget = (amount: number) => {
@@ -26,10 +27,19 @@ export function MovieDetailPage() {
 
   useEffect(() => {
     let active = true;
+    const url = `/api/details/movie/${id}`;
+    const hit = getCachedJson<{ details?: MovieDetails; watchProviders?: any }>(url);
+    if (hit?.details?.id) {
+      setMovie(hit.details);
+      setWatchProviders(hit.watchProviders || null);
+      setNotFoundError(false);
+      setLoading(false);
+      document.title = `${hit.details.title} | ${site_brand}`;
+      return;
+    }
     setLoading(true);
     setNotFoundError(false);
-    fetch(`/api/details/movie/${id}`)
-      .then((res) => (res.ok ? res.json() : null))
+    fetchCachedJson<{ details?: MovieDetails; watchProviders?: any }>(url)
       .then((json) => {
         if (!active) return;
         if (!json?.details?.id) {
@@ -39,9 +49,6 @@ export function MovieDetailPage() {
         setMovie(json.details);
         setWatchProviders(json.watchProviders || null);
         document.title = `${json.details.title} | ${site_brand}`;
-      })
-      .catch(() => {
-        if (active) setNotFoundError(true);
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -218,10 +225,19 @@ export function TVDetailPage() {
 
   useEffect(() => {
     let active = true;
+    const url = `/api/details/tv/${id}`;
+    const hit = getCachedJson<{ details?: TVShowDetails; watchProviders?: any }>(url);
+    if (hit?.details?.id) {
+      setShow(hit.details);
+      setWatchProviders(hit.watchProviders || null);
+      setNotFoundError(false);
+      setLoading(false);
+      document.title = `${hit.details.name} | ${site_brand}`;
+      return;
+    }
     setLoading(true);
     setNotFoundError(false);
-    fetch(`/api/details/tv/${id}`)
-      .then((res) => (res.ok ? res.json() : null))
+    fetchCachedJson<{ details?: TVShowDetails; watchProviders?: any }>(url)
       .then((json) => {
         if (!active) return;
         if (!json?.details?.id) {
@@ -231,9 +247,6 @@ export function TVDetailPage() {
         setShow(json.details);
         setWatchProviders(json.watchProviders || null);
         document.title = `${json.details.name} | ${site_brand}`;
-      })
-      .catch(() => {
-        if (active) setNotFoundError(true);
       })
       .finally(() => {
         if (active) setLoading(false);

@@ -54,11 +54,19 @@ interface PagesContext {
   params: { path?: string | string[] };
 }
 
-function json(data: unknown, status = 200, headers?: Record<string, string>): Response {
+const PUBLIC_CACHE_HEADER = 'public, max-age=120, s-maxage=600, stale-while-revalidate=300';
+
+function json(data: unknown, status = 200, headers?: Record<string, string>, cacheable = false): Response {
+  const baseHeaders: Record<string, string> = {
+    'Content-Type': 'application/json; charset=utf-8',
+  };
+  if (cacheable && status === 200) {
+    baseHeaders['Cache-Control'] = PUBLIC_CACHE_HEADER;
+  }
   return new Response(JSON.stringify(data), {
     status,
     headers: {
-      'Content-Type': 'application/json; charset=utf-8',
+      ...baseHeaders,
       ...headers,
     },
   });
@@ -74,6 +82,32 @@ async function readJsonBody(request: Request): Promise<Record<string, unknown>> 
 }
 
 export async function onRequest(context: PagesContext): Promise<Response> {
+  const response = await handleRequest(context);
+  const url = new URL(context.request.url);
+  const method = context.request.method.toUpperCase();
+  const route = url.pathname.replace(/^\/api\/?/, '').replace(/\/+$/, '');
+
+  if (
+    method === 'GET' &&
+    response.status === 200 &&
+    route !== 'health' &&
+    !route.startsWith('auth/') &&
+    !route.startsWith('account/') &&
+    !response.headers.has('Cache-Control')
+  ) {
+    const headers = new Headers(response.headers);
+    headers.set('Cache-Control', PUBLIC_CACHE_HEADER);
+    return new Response(response.body, {
+      status: response.status,
+      statusText: response.statusText,
+      headers,
+    });
+  }
+
+  return response;
+}
+
+async function handleRequest(context: PagesContext): Promise<Response> {
   const { request, env } = context;
   setRuntimeEnv(env);
 

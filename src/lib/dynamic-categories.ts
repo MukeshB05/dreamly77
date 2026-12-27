@@ -12,6 +12,7 @@ import {
   GENRE_CATEGORIES,
   CategoryItem,
 } from './categories-data';
+import { getApiKey } from './env';
 
 export interface DynamicCategoriesResult {
   browseCategories: CategoryItem[];
@@ -20,8 +21,26 @@ export interface DynamicCategoriesResult {
   genreCategories: CategoryItem[];
 }
 
+const CATEGORIES_CACHE_TTL_MS = 10 * 60 * 1000;
+let cachedCategories: { data: DynamicCategoriesResult; expiresAt: number; keyTag: string } | null = null;
+let inFlightCategories: Promise<DynamicCategoriesResult> | null = null;
+
+function getKeyTag(): string {
+  const key = getApiKey();
+  return key ? `${key.length}:${key.slice(0, 4)}:${key.slice(-4)}` : 'none';
+}
+
 export async function getDynamicCategories(): Promise<DynamicCategoriesResult> {
-  try {
+  const keyTag = getKeyTag();
+  if (cachedCategories && cachedCategories.expiresAt > Date.now() && cachedCategories.keyTag === keyTag) {
+    return cachedCategories.data;
+  }
+  if (inFlightCategories) {
+    return inFlightCategories;
+  }
+
+  inFlightCategories = (async (): Promise<DynamicCategoriesResult> => {
+    try {
     const [
       trendingAll,
       popularMovies,
@@ -135,19 +154,28 @@ export async function getDynamicCategories(): Promise<DynamicCategoriesResult> {
       fallbackBackdrop: studio.fallbackBackdrop || studio.backdrop,
     }));
 
-    return {
-      browseCategories: updatedBrowse,
-      studioCategories: updatedStudios,
-      languageCategories: updatedLanguages,
-      genreCategories: updatedGenres,
-    };
-  } catch (error) {
-    console.error('Error fetching dynamic categories data:', error);
-    return {
-      browseCategories: BROWSE_CATEGORIES,
-      studioCategories: STUDIO_CATEGORIES,
-      languageCategories: LANGUAGE_CATEGORIES,
-      genreCategories: GENRE_CATEGORIES,
-    };
-  }
+      const result: DynamicCategoriesResult = {
+        browseCategories: updatedBrowse,
+        studioCategories: updatedStudios,
+        languageCategories: updatedLanguages,
+        genreCategories: updatedGenres,
+      };
+      if (pool.length > 0) {
+        cachedCategories = { data: result, expiresAt: Date.now() + CATEGORIES_CACHE_TTL_MS, keyTag };
+      }
+      return result;
+    } catch (error) {
+      console.error('Error fetching dynamic categories data:', error);
+      return {
+        browseCategories: BROWSE_CATEGORIES,
+        studioCategories: STUDIO_CATEGORIES,
+        languageCategories: LANGUAGE_CATEGORIES,
+        genreCategories: GENRE_CATEGORIES,
+      };
+    } finally {
+      inFlightCategories = null;
+    }
+  })();
+
+  return inFlightCategories;
 }

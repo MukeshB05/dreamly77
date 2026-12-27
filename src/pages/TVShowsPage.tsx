@@ -10,6 +10,7 @@ import {
 } from '@/components/ui';
 import { TV_NETWORKS } from '@/lib/tmdb';
 import type { TVShow } from '@/types/tmdb';
+import { fetchCachedJson, getCachedJson } from '@/lib/client-cache';
 import { site_brand } from '../../config.js';
 
 interface TVData {
@@ -26,19 +27,24 @@ interface TVData {
 
 const asTV = (items: TVShow[] = []) => items.map((s) => ({ ...s, media_type: 'tv' as const }));
 
+const TV_URL = '/api/page/tv';
+
 export function TVShowsPage() {
-  const [data, setData] = useState<TVData | null>(null);
-  const [loading, setLoading] = useState(true);
+  const cached = getCachedJson<TVData>(TV_URL);
+  const [data, setData] = useState<TVData | null>(cached);
+  const [loading, setLoading] = useState(!cached);
 
   useEffect(() => {
     let active = true;
     document.title = `TV Shows | ${site_brand}`;
-    fetch('/api/page/tv')
-      .then((res) => (res.ok ? res.json() : null))
+    if (getCachedJson<TVData>(TV_URL)) {
+      setLoading(false);
+      return;
+    }
+    fetchCachedJson<TVData>(TV_URL)
       .then((json) => {
         if (active && json) setData(json);
       })
-      .catch(() => {})
       .finally(() => {
         if (active) setLoading(false);
       });

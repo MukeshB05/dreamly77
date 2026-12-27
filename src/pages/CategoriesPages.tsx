@@ -9,6 +9,7 @@ import {
   GENRE_CATEGORIES,
   type CategoryItem,
 } from '@/lib/categories-data';
+import { fetchCachedJson, getCachedJson } from '@/lib/client-cache';
 import { site_brand } from '../../config.js';
 
 interface CategoriesData {
@@ -25,17 +26,19 @@ const DEFAULT_DATA: CategoriesData = {
   genreCategories: GENRE_CATEGORIES,
 };
 
+const CATEGORIES_URL = '/api/page/categories';
+
 function useCategoriesData(): CategoriesData {
-  const [data, setData] = useState<CategoriesData>(DEFAULT_DATA);
+  const [data, setData] = useState<CategoriesData>(
+    () => getCachedJson<CategoriesData>(CATEGORIES_URL) || DEFAULT_DATA
+  );
 
   useEffect(() => {
+    if (getCachedJson<CategoriesData>(CATEGORIES_URL)) return;
     let active = true;
-    fetch('/api/page/categories')
-      .then((res) => (res.ok ? res.json() : null))
-      .then((json) => {
-        if (active && json) setData(json);
-      })
-      .catch(() => {});
+    fetchCachedJson<CategoriesData>(CATEGORIES_URL, 10 * 60 * 1000).then((json) => {
+      if (active && json) setData(json);
+    });
     return () => {
       active = false;
     };

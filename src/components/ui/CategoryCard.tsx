@@ -18,11 +18,11 @@ export function CategoryCard({ item, priority = false, fillWidth = false, classN
   const primaryPath = item.backdrop || item.fallbackBackdrop || '/vL5LR6WdxWPjLPFRLe133jXWsh5.jpg';
   const fallbackPath = item.fallbackBackdrop || '/vL5LR6WdxWPjLPFRLe133jXWsh5.jpg';
 
-  const [currentSrc, setCurrentSrc] = useState<string>(getImageUrl(primaryPath, 'w780'));
-  const fallbackUrl = getImageUrl(fallbackPath, 'w780');
+  const [currentSrc, setCurrentSrc] = useState<string>(getImageUrl(primaryPath, 'w500'));
+  const fallbackUrl = getImageUrl(fallbackPath, 'w500');
 
   useEffect(() => {
-    setCurrentSrc(getImageUrl(primaryPath, 'w780'));
+    setCurrentSrc(getImageUrl(primaryPath, 'w500'));
   }, [primaryPath]);
 
   const handleImageError = () => {

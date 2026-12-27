@@ -57,6 +57,21 @@ async function startServer() {
   const app = express();
   app.use(express.json());
 
+  // Public CDN/browser caching for read-only catalog API routes
+  app.use('/api', (req: Request, res: Response, next) => {
+    if (req.method === 'GET') {
+      const p = req.path;
+      if (
+        p !== '/health' &&
+        !p.startsWith('/auth/') &&
+        !p.startsWith('/account/')
+      ) {
+        res.set('Cache-Control', 'public, max-age=120, s-maxage=600, stale-while-revalidate=300');
+      }
+    }
+    next();
+  });
+
   // --- Health ---
   app.get('/api/health', async (_req: Request, res: Response) => {
     const key = getApiKey();

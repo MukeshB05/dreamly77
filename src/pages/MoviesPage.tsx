@@ -10,6 +10,7 @@ import {
 } from '@/components/ui';
 import { MOVIE_STUDIOS } from '@/lib/tmdb';
 import type { Movie } from '@/types/tmdb';
+import { fetchCachedJson, getCachedJson } from '@/lib/client-cache';
 import { site_brand } from '../../config.js';
 
 interface MoviesData {
@@ -25,19 +26,24 @@ interface MoviesData {
 
 const asMovies = (items: Movie[] = []) => items.map((m) => ({ ...m, media_type: 'movie' as const }));
 
+const MOVIES_URL = '/api/page/movies';
+
 export function MoviesPage() {
-  const [data, setData] = useState<MoviesData | null>(null);
-  const [loading, setLoading] = useState(true);
+  const cached = getCachedJson<MoviesData>(MOVIES_URL);
+  const [data, setData] = useState<MoviesData | null>(cached);
+  const [loading, setLoading] = useState(!cached);
 
   useEffect(() => {
     let active = true;
     document.title = `Movies | ${site_brand}`;
-    fetch('/api/page/movies')
-      .then((res) => (res.ok ? res.json() : null))
+    if (getCachedJson<MoviesData>(MOVIES_URL)) {
+      setLoading(false);
+      return;
+    }
+    fetchCachedJson<MoviesData>(MOVIES_URL)
       .then((json) => {
         if (active && json) setData(json);
       })
-      .catch(() => {})
       .finally(() => {
         if (active) setLoading(false);
       });

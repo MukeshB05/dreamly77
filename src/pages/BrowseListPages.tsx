@@ -2,6 +2,7 @@ import { useEffect, useState, useCallback } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { InfiniteScroll, MediaGridSkeleton } from '@/components/ui';
 import { MOVIE_STUDIOS, TV_NETWORKS } from '@/lib/tmdb';
+import { fetchCachedJson, getCachedJson } from '@/lib/client-cache';
 import { site_brand } from '../../config.js';
 
 interface ListItem {
@@ -54,31 +55,45 @@ const LANGUAGE_NAMES: Record<string, { name: string; native?: string }> = {
   id: { name: 'Indonesian', native: 'Bahasa Indonesia' },
 };
 
+interface PagedResponse {
+  results?: ListItem[];
+  total_pages?: number;
+}
+
 function usePagedList(endpoint: string, pageTitle: string) {
-  const [items, setItems] = useState<ListItem[]>([]);
-  const [totalPages, setTotalPages] = useState(0);
-  const [loading, setLoading] = useState(true);
+  const firstUrl = `${endpoint}?page=1`;
+  const cached = getCachedJson<PagedResponse>(firstUrl);
+  const [items, setItems] = useState<ListItem[]>(() =>
+    Array.isArray(cached?.results) ? cached!.results : []
+  );
+  const [totalPages, setTotalPages] = useState(() => cached?.total_pages || 0);
+  const [loading, setLoading] = useState(!cached);
 
   useEffect(() => {
     let active = true;
+    document.title = `${pageTitle} | ${site_brand}`;
+    const hit = getCachedJson<PagedResponse>(firstUrl);
+    if (hit) {
+      setItems(Array.isArray(hit.results) ? hit.results : []);
+      setTotalPages(hit.total_pages || 0);
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     setItems([]);
-    document.title = `${pageTitle} | ${site_brand}`;
-    fetch(`${endpoint}?page=1`)
-      .then((res) => (res.ok ? res.json() : { results: [], total_pages: 0 }))
+    fetchCachedJson<PagedResponse>(firstUrl)
       .then((data) => {
         if (!active) return;
         setItems(Array.isArray(data?.results) ? data.results : []);
         setTotalPages(data?.total_pages || 0);
       })
-      .catch(() => {})
       .finally(() => {
         if (active) setLoading(false);
       });
     return () => {
       active = false;
     };
-  }, [endpoint, pageTitle]);
+  }, [firstUrl, pageTitle]);
 
   const fetchMore = useCallback(
     async (page: number) => {
