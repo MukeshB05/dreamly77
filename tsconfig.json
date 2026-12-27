@@ -24,6 +24,6 @@
       "next/navigation": ["./src/lib/next-navigation.ts"]
     }
   },
-  "include": ["src", "server.ts", "vite.config.ts", "config.js"],
+  "include": ["src", "functions", "server.ts", "vite.config.ts", "config.js"],
   "exclude": ["node_modules", "dist", "dist-server"]
 }

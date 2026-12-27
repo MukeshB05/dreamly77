@@ -1,7 +1,15 @@
-// TMDB configuration. Safe to import in both Node.js server and browser bundles.
+// TMDB configuration. Safe to import in Node.js, Cloudflare Pages Functions, and browser bundles.
 let warnedMissingKey = false;
+let runtimeEnv: Record<string, unknown> | null = null;
+
+export function setRuntimeEnv(env: Record<string, unknown> | undefined | null): void {
+  runtimeEnv = env || null;
+}
 
 function readEnv(name: string): string {
+  if (runtimeEnv && runtimeEnv[name]) {
+    return String(runtimeEnv[name]);
+  }
   if (typeof process !== 'undefined' && process.env && process.env[name]) {
     return String(process.env[name]);
   }
