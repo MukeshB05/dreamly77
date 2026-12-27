@@ -1,4 +1,4 @@
-import { getApiKey, getBaseUrl, setRuntimeEnv } from '../../src/lib/env';
+import { getApiKey, getBaseUrl, getTmdbAuth, setRuntimeEnv } from '../../src/lib/env';
 import {
   getTrending,
   getPopularMovies,
@@ -89,16 +89,20 @@ export async function onRequest(context: PagesContext): Promise<Response> {
   // --- Health ---
   if (method === 'GET' && route === 'health') {
     const key = getApiKey();
+    const auth = getTmdbAuth(`${getBaseUrl()}/configuration`, key);
     const result: Record<string, unknown> = {
       keyPresent: key.length > 0,
       keyLength: key.length,
+      authMode: auth.mode,
       tmdbStatus: null,
       tmdbOk: false,
     };
 
     if (key) {
       try {
-        const r = await fetch(`${getBaseUrl()}/configuration?api_key=${key}`);
+        const r = await fetch(auth.url, {
+          headers: { Accept: 'application/json', ...auth.headers },
+        });
         result.tmdbStatus = r.status;
         result.tmdbOk = r.ok;
       } catch (err) {
@@ -107,10 +111,10 @@ export async function onRequest(context: PagesContext): Promise<Response> {
     }
 
     result.hint = !result.keyPresent
-      ? 'TMDB_API_KEY is not set in environment variables. Add a valid 32-character TMDB v3 API key and redeploy.'
+      ? 'TMDB_API_KEY (or TMDB_READ_ACCESS_TOKEN) is not set. Add a valid TMDB v3 API key (32 chars) or v4 Read Access Token (JWT) and redeploy.'
       : result.tmdbOk
-        ? 'Key works.'
-        : `Key is present (${result.keyLength} chars) but TMDB rejected it (HTTP ${result.tmdbStatus ?? 'error'}). A valid TMDB v3 API key is 32 characters long.`;
+        ? `Key works (using ${auth.mode} authentication).`
+        : `Credential is present (${result.keyLength} chars, mode: ${auth.mode}) but TMDB rejected it (HTTP ${result.tmdbStatus ?? 'error'}).`;
 
     return json(result, 200, { 'Cache-Control': 'no-store' });
   }
@@ -391,7 +395,8 @@ export async function onRequest(context: PagesContext): Promise<Response> {
     const apiKey = getApiKey();
     if (!apiKey) return json({ logo: null });
     try {
-      const r = await fetch(`${getBaseUrl()}/${type}/${id}/images?api_key=${apiKey}`);
+      const auth = getTmdbAuth(`${getBaseUrl()}/${type}/${id}/images`, apiKey);
+      const r = await fetch(auth.url, { headers: { Accept: 'application/json', ...auth.headers } });
       if (!r.ok) return json({ logo: null });
       const data = (await r.json()) as { logos?: Array<{ iso_639_1: string; file_path: string }> };
       const englishLogo = data.logos?.find((l) => l.iso_639_1 === 'en');
@@ -416,7 +421,8 @@ export async function onRequest(context: PagesContext): Promise<Response> {
     const apiKey = getApiKey();
     if (!apiKey) return json({ results: [], page: Number(page), total_pages: 0, total_results: 0 });
     try {
-      const r = await fetch(`${getBaseUrl()}/${type}/${id}/${source}?api_key=${apiKey}&page=${page}`);
+      const auth = getTmdbAuth(`${getBaseUrl()}/${type}/${id}/${source}?page=${page}`, apiKey);
+      const r = await fetch(auth.url, { headers: { Accept: 'application/json', ...auth.headers } });
       if (!r.ok) return json({ results: [], page: Number(page), total_pages: 0, total_results: 0 });
       const data = (await r.json()) as { results?: unknown[]; page?: number; total_pages?: number; total_results?: number };
       return json({
@@ -436,7 +442,8 @@ export async function onRequest(context: PagesContext): Promise<Response> {
     const apiKey = getApiKey();
     if (!apiKey) return json({ error: 'Person unavailable' }, 404);
     try {
-      const r = await fetch(`${getBaseUrl()}/person/${personId}?api_key=${apiKey}&append_to_response=combined_credits,images`);
+      const auth = getTmdbAuth(`${getBaseUrl()}/person/${personId}?append_to_response=combined_credits,images`, apiKey);
+      const r = await fetch(auth.url, { headers: { Accept: 'application/json', ...auth.headers } });
       if (!r.ok) return json({ error: 'Person not found' }, 404);
       return json(await r.json());
     } catch {
@@ -453,7 +460,8 @@ export async function onRequest(context: PagesContext): Promise<Response> {
     const apiKey = getApiKey();
     if (!apiKey) return json({ error: 'No trailer found' }, 404);
     try {
-      const r = await fetch(`${getBaseUrl()}/${mediaType}/${id}/videos?api_key=${apiKey}`);
+      const auth = getTmdbAuth(`${getBaseUrl()}/${mediaType}/${id}/videos`, apiKey);
+      const r = await fetch(auth.url, { headers: { Accept: 'application/json', ...auth.headers } });
       if (!r.ok) return json({ error: 'No trailer found' }, 404);
       const data = (await r.json()) as {
         results?: Array<{ type: string; site: string; official?: boolean; key: string; name: string }>;
@@ -537,9 +545,11 @@ export async function onRequest(context: PagesContext): Promise<Response> {
       if (!segment) return json({ error: 'Invalid list type' }, 400);
       const apiKey = getApiKey();
       if (!apiKey) return json({ results: [], total_pages: 0, total_results: 0, page: Number(page) });
-      const r = await fetch(
-        `${getBaseUrl()}/account/${accountId}/${segment}/${mediaType}?api_key=${apiKey}&session_id=${encodeURIComponent(sessionId)}&sort_by=created_at.desc&page=${page}`
+      const auth = getTmdbAuth(
+        `${getBaseUrl()}/account/${accountId}/${segment}/${mediaType}?session_id=${encodeURIComponent(sessionId)}&sort_by=created_at.desc&page=${page}`,
+        apiKey
       );
+      const r = await fetch(auth.url, { headers: { Accept: 'application/json', ...auth.headers } });
       if (!r.ok) return json({ results: [], total_pages: 0, total_results: 0, page: Number(page) });
       return json(await r.json());
     } catch {

@@ -10,7 +10,7 @@ import {
   Episode,
   SeasonDetails,
 } from '@/types/tmdb';
-import { getApiKey, getBaseUrl } from '@/lib/env';
+import { getApiKey, getBaseUrl, getTmdbAuth } from '@/lib/env';
 
 
 const CACHE_TTL_MS = 5 * 60 * 1000;
@@ -81,10 +81,10 @@ async function fetchTMDB<T>(endpoint: string, params: Record<string, string> = {
     return pending as Promise<T>;
   }
 
-  const searchParams = new URLSearchParams({
-    api_key: apiKey,
-    ...params,
-  });
+  const searchParams = new URLSearchParams(params);
+  const queryStr = searchParams.toString();
+  const baseEndpointUrl = `${getBaseUrl()}${endpoint}${queryStr ? `?${queryStr}` : ''}`;
+  const auth = getTmdbAuth(baseEndpointUrl, apiKey);
 
   const requestPromise = (async (): Promise<T> => {
     try {
@@ -93,7 +93,13 @@ async function fetchTMDB<T>(endpoint: string, params: Record<string, string> = {
           ? AbortSignal.timeout(REQUEST_TIMEOUT_MS)
           : undefined;
 
-      const response = await fetch(`${getBaseUrl()}${endpoint}?${searchParams}`, { signal });
+      const response = await fetch(auth.url, {
+        headers: {
+          Accept: 'application/json',
+          ...auth.headers,
+        },
+        signal,
+      });
 
       if (!response.ok) {
         if (response.status === 401) {
@@ -101,7 +107,7 @@ async function fetchTMDB<T>(endpoint: string, params: Record<string, string> = {
           if (!warnedUnauthorized) {
             warnedUnauthorized = true;
             console.warn(
-              '[d7world] TMDB API returned 401 Unauthorized. Check that TMDB_API_KEY is a valid 32-character TMDB v3 API key.'
+              '[d7world] TMDB API returned 401 Unauthorized. Check that TMDB_API_KEY is a valid TMDB v3 API key (32 chars) or v4 Read Access Token (JWT).'
             );
           }
         } else {

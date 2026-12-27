@@ -16,19 +16,51 @@ function readEnv(name: string): string {
   return '';
 }
 
+function cleanValue(raw: string): string {
+  return raw.trim().replace(/^['"]|['"]$/g, '').replace(/^Bearer\s+/i, '').trim();
+}
+
 export function getApiKey(): string {
-  const raw = readEnv('TMDB_API_KEY');
-  const key = raw.trim().replace(/^['"]|['"]$/g, '');
+  const raw = readEnv('TMDB_READ_ACCESS_TOKEN') || readEnv('TMDB_API_KEY');
+  const key = cleanValue(raw);
   if (!key && !warnedMissingKey && typeof window === 'undefined') {
     warnedMissingKey = true;
     console.warn(
-      '[d7world] TMDB_API_KEY is not set. Add it in your host environment variables and restart.'
+      '[d7world] TMDB_API_KEY (or TMDB_READ_ACCESS_TOKEN) is not set. Add it in your host environment variables and restart.'
     );
   }
   return key;
 }
 
+export function isBearerToken(token: string): boolean {
+  if (!token) return false;
+  return token.startsWith('eyJ') || token.split('.').length === 3;
+}
+
 export function getBaseUrl(): string {
   const raw = readEnv('TMDB_BASE_URL') || 'https://api.themoviedb.org/3';
   return raw.trim().replace(/^['"]|['"]$/g, '').replace(/\/+$/, '');
+}
+
+export function getTmdbAuth(
+  rawUrl: string,
+  keyOverride?: string
+): { url: string; headers: Record<string, string>; mode: 'bearer' | 'api_key' | 'none' } {
+  const token = keyOverride !== undefined ? cleanValue(keyOverride) : getApiKey();
+  if (!token) {
+    return { url: rawUrl, headers: {}, mode: 'none' };
+  }
+  if (isBearerToken(token)) {
+    return {
+      url: rawUrl,
+      headers: { Authorization: `Bearer ${token}` },
+      mode: 'bearer',
+    };
+  }
+  const sep = rawUrl.includes('?') ? '&' : '?';
+  return {
+    url: `${rawUrl}${sep}api_key=${encodeURIComponent(token)}`,
+    headers: {},
+    mode: 'api_key',
+  };
 }

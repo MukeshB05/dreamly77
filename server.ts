@@ -3,7 +3,7 @@ import dns from 'node:dns';
 import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { getApiKey, getBaseUrl } from './src/lib/env';
+import { getApiKey, getBaseUrl, getTmdbAuth } from './src/lib/env';
 
 dns.setDefaultResultOrder('ipv4first');
 import {
@@ -60,16 +60,20 @@ async function startServer() {
   // --- Health ---
   app.get('/api/health', async (_req: Request, res: Response) => {
     const key = getApiKey();
+    const auth = getTmdbAuth(`${getBaseUrl()}/configuration`, key);
     const result: Record<string, unknown> = {
       keyPresent: key.length > 0,
       keyLength: key.length,
+      authMode: auth.mode,
       tmdbStatus: null,
       tmdbOk: false,
     };
 
     if (key) {
       try {
-        const r = await fetch(`${getBaseUrl()}/configuration?api_key=${key}`);
+        const r = await fetch(auth.url, {
+          headers: { Accept: 'application/json', ...auth.headers },
+        });
         result.tmdbStatus = r.status;
         result.tmdbOk = r.ok;
       } catch (err) {
@@ -78,10 +82,10 @@ async function startServer() {
     }
 
     result.hint = !result.keyPresent
-      ? 'TMDB_API_KEY is not set in environment variables. Add a valid 32-character TMDB v3 API key and restart.'
+      ? 'TMDB_API_KEY (or TMDB_READ_ACCESS_TOKEN) is not set. Add a valid TMDB v3 API key (32 chars) or v4 Read Access Token (JWT) and restart.'
       : result.tmdbOk
-        ? 'Key works.'
-        : `Key is present (${result.keyLength} chars) but TMDB rejected it (HTTP ${result.tmdbStatus ?? 'error'}). A valid TMDB v3 API key is 32 characters long.`;
+        ? `Key works (using ${auth.mode} authentication).`
+        : `Credential is present (${result.keyLength} chars, mode: ${auth.mode}) but TMDB rejected it (HTTP ${result.tmdbStatus ?? 'error'}).`;
 
     res.set('Cache-Control', 'no-store').json(result);
   });
@@ -363,7 +367,8 @@ async function startServer() {
     const apiKey = getApiKey();
     if (!apiKey) return res.json({ logo: null });
     try {
-      const r = await fetch(`${getBaseUrl()}/${type}/${id}/images?api_key=${apiKey}`);
+      const auth = getTmdbAuth(`${getBaseUrl()}/${type}/${id}/images`, apiKey);
+      const r = await fetch(auth.url, { headers: { Accept: 'application/json', ...auth.headers } });
       if (!r.ok) return res.json({ logo: null });
       const data = await r.json();
       const englishLogo = data.logos?.find((l: { iso_639_1: string }) => l.iso_639_1 === 'en');
@@ -388,7 +393,8 @@ async function startServer() {
     const apiKey = getApiKey();
     if (!apiKey) return res.json({ results: [], page: Number(page), total_pages: 0, total_results: 0 });
     try {
-      const r = await fetch(`${getBaseUrl()}/${type}/${id}/${source}?api_key=${apiKey}&page=${page}`);
+      const auth = getTmdbAuth(`${getBaseUrl()}/${type}/${id}/${source}?page=${page}`, apiKey);
+      const r = await fetch(auth.url, { headers: { Accept: 'application/json', ...auth.headers } });
       if (!r.ok) return res.json({ results: [], page: Number(page), total_pages: 0, total_results: 0 });
       const data = await r.json();
       return res.json({
@@ -408,7 +414,8 @@ async function startServer() {
     const apiKey = getApiKey();
     if (!apiKey) return res.status(404).json({ error: 'Person unavailable' });
     try {
-      const r = await fetch(`${getBaseUrl()}/person/${personId}?api_key=${apiKey}&append_to_response=combined_credits,images`);
+      const auth = getTmdbAuth(`${getBaseUrl()}/person/${personId}?append_to_response=combined_credits,images`, apiKey);
+      const r = await fetch(auth.url, { headers: { Accept: 'application/json', ...auth.headers } });
       if (!r.ok) return res.status(404).json({ error: 'Person not found' });
       return res.json(await r.json());
     } catch {
@@ -425,7 +432,8 @@ async function startServer() {
     const apiKey = getApiKey();
     if (!apiKey) return res.status(404).json({ error: 'No trailer found' });
     try {
-      const r = await fetch(`${getBaseUrl()}/${mediaType}/${id}/videos?api_key=${apiKey}`);
+      const auth = getTmdbAuth(`${getBaseUrl()}/${mediaType}/${id}/videos`, apiKey);
+      const r = await fetch(auth.url, { headers: { Accept: 'application/json', ...auth.headers } });
       if (!r.ok) return res.status(404).json({ error: 'No trailer found' });
       const data = await r.json();
       const videos = Array.isArray(data?.results) ? data.results : [];
@@ -507,9 +515,11 @@ async function startServer() {
       if (!segment) return res.status(400).json({ error: 'Invalid list type' });
       const apiKey = getApiKey();
       if (!apiKey) return res.json({ results: [], total_pages: 0, total_results: 0, page: Number(page) });
-      const r = await fetch(
-        `${getBaseUrl()}/account/${accountId}/${segment}/${mediaType}?api_key=${apiKey}&session_id=${encodeURIComponent(sessionId)}&sort_by=created_at.desc&page=${page}`
+      const auth = getTmdbAuth(
+        `${getBaseUrl()}/account/${accountId}/${segment}/${mediaType}?session_id=${encodeURIComponent(sessionId)}&sort_by=created_at.desc&page=${page}`,
+        apiKey
       );
+      const r = await fetch(auth.url, { headers: { Accept: 'application/json', ...auth.headers } });
       if (!r.ok) return res.json({ results: [], total_pages: 0, total_results: 0, page: Number(page) });
       return res.json(await r.json());
     } catch {

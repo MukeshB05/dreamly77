@@ -1,6 +1,5 @@
-import { getApiKey, getBaseUrl } from '@/lib/env';
-// TMDB Authentication utilities
-
+import { getBaseUrl, getTmdbAuth } from '@/lib/env';
+// TMDB Authentication utilities (supports both v3 API keys and v4 Bearer tokens)
 
 export interface TMDBUser {
   id: number;
@@ -21,11 +20,21 @@ export interface AuthState {
   isAuthenticated: boolean;
 }
 
+async function tmdbFetch(path: string, init?: RequestInit): Promise<Response> {
+  const { url, headers } = getTmdbAuth(`${getBaseUrl()}${path}`);
+  return fetch(url, {
+    ...init,
+    headers: {
+      Accept: 'application/json',
+      ...headers,
+      ...(init?.headers || {}),
+    },
+  });
+}
+
 // Create a new request token
 export async function createRequestToken(): Promise<string> {
-  const response = await fetch(
-    `${getBaseUrl()}/authentication/token/new?api_key=${getApiKey()}`
-  );
+  const response = await tmdbFetch('/authentication/token/new');
   const data = await response.json();
   if (!data.success) {
     throw new Error(data.status_message || 'Failed to create request token');
@@ -39,18 +48,15 @@ export async function validateWithLogin(
   password: string,
   requestToken: string
 ): Promise<string> {
-  const response = await fetch(
-    `${getBaseUrl()}/authentication/token/validate_with_login?api_key=${getApiKey()}`,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        username,
-        password,
-        request_token: requestToken,
-      }),
-    }
-  );
+  const response = await tmdbFetch('/authentication/token/validate_with_login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      username,
+      password,
+      request_token: requestToken,
+    }),
+  });
   const data = await response.json();
   if (!data.success) {
     throw new Error(data.status_message || 'Invalid username or password');
@@ -60,14 +66,11 @@ export async function validateWithLogin(
 
 // Create a session from validated token
 export async function createSession(requestToken: string): Promise<string> {
-  const response = await fetch(
-    `${getBaseUrl()}/authentication/session/new?api_key=${getApiKey()}`,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ request_token: requestToken }),
-    }
-  );
+  const response = await tmdbFetch('/authentication/session/new', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ request_token: requestToken }),
+  });
   const data = await response.json();
   if (!data.success) {
     throw new Error(data.status_message || 'Failed to create session');
@@ -77,9 +80,7 @@ export async function createSession(requestToken: string): Promise<string> {
 
 // Get account details
 export async function getAccountDetails(sessionId: string): Promise<TMDBUser> {
-  const response = await fetch(
-    `${getBaseUrl()}/account?api_key=${getApiKey()}&session_id=${encodeURIComponent(sessionId)}`
-  );
+  const response = await tmdbFetch(`/account?session_id=${encodeURIComponent(sessionId)}`);
   const data = await response.json();
   if (data.status_code) {
     throw new Error(data.status_message || 'Failed to get account details');
@@ -89,14 +90,11 @@ export async function getAccountDetails(sessionId: string): Promise<TMDBUser> {
 
 // Delete session (logout)
 export async function deleteSession(sessionId: string): Promise<boolean> {
-  const response = await fetch(
-    `${getBaseUrl()}/authentication/session?api_key=${getApiKey()}`,
-    {
-      method: 'DELETE',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ session_id: sessionId }),
-    }
-  );
+  const response = await tmdbFetch('/authentication/session', {
+    method: 'DELETE',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ session_id: sessionId }),
+  });
   const data = await response.json();
   return data.success;
 }
@@ -120,14 +118,11 @@ export async function rateMovie(
   rating: number,
   sessionId: string
 ): Promise<boolean> {
-  const response = await fetch(
-    `${getBaseUrl()}/movie/${movieId}/rating?api_key=${getApiKey()}&session_id=${encodeURIComponent(sessionId)}`,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ value: rating }),
-    }
-  );
+  const response = await tmdbFetch(`/movie/${movieId}/rating?session_id=${encodeURIComponent(sessionId)}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ value: rating }),
+  });
   const data = await response.json();
   return data.success;
 }
@@ -137,10 +132,9 @@ export async function deleteMovieRating(
   movieId: number,
   sessionId: string
 ): Promise<boolean> {
-  const response = await fetch(
-    `${getBaseUrl()}/movie/${movieId}/rating?api_key=${getApiKey()}&session_id=${encodeURIComponent(sessionId)}`,
-    { method: 'DELETE' }
-  );
+  const response = await tmdbFetch(`/movie/${movieId}/rating?session_id=${encodeURIComponent(sessionId)}`, {
+    method: 'DELETE',
+  });
   const data = await response.json();
   return data.success;
 }
@@ -151,14 +145,11 @@ export async function rateTVShow(
   rating: number,
   sessionId: string
 ): Promise<boolean> {
-  const response = await fetch(
-    `${getBaseUrl()}/tv/${tvId}/rating?api_key=${getApiKey()}&session_id=${encodeURIComponent(sessionId)}`,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ value: rating }),
-    }
-  );
+  const response = await tmdbFetch(`/tv/${tvId}/rating?session_id=${encodeURIComponent(sessionId)}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ value: rating }),
+  });
   const data = await response.json();
   return data.success;
 }
@@ -168,10 +159,9 @@ export async function deleteTVRating(
   tvId: number,
   sessionId: string
 ): Promise<boolean> {
-  const response = await fetch(
-    `${getBaseUrl()}/tv/${tvId}/rating?api_key=${getApiKey()}&session_id=${encodeURIComponent(sessionId)}`,
-    { method: 'DELETE' }
-  );
+  const response = await tmdbFetch(`/tv/${tvId}/rating?session_id=${encodeURIComponent(sessionId)}`, {
+    method: 'DELETE',
+  });
   const data = await response.json();
   return data.success;
 }
@@ -184,8 +174,8 @@ export async function rateEpisode(
   rating: number,
   sessionId: string
 ): Promise<boolean> {
-  const response = await fetch(
-    `${getBaseUrl()}/tv/${tvId}/season/${seasonNumber}/episode/${episodeNumber}/rating?api_key=${getApiKey()}&session_id=${encodeURIComponent(sessionId)}`,
+  const response = await tmdbFetch(
+    `/tv/${tvId}/season/${seasonNumber}/episode/${episodeNumber}/rating?session_id=${encodeURIComponent(sessionId)}`,
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -204,18 +194,15 @@ export async function addToWatchlist(
   watchlist: boolean,
   sessionId: string
 ): Promise<boolean> {
-  const response = await fetch(
-    `${getBaseUrl()}/account/${accountId}/watchlist?api_key=${getApiKey()}&session_id=${encodeURIComponent(sessionId)}`,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        media_type: mediaType,
-        media_id: mediaId,
-        watchlist,
-      }),
-    }
-  );
+  const response = await tmdbFetch(`/account/${accountId}/watchlist?session_id=${encodeURIComponent(sessionId)}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      media_type: mediaType,
+      media_id: mediaId,
+      watchlist,
+    }),
+  });
   const data = await response.json();
   return data.success;
 }
@@ -228,18 +215,15 @@ export async function addToFavorites(
   favorite: boolean,
   sessionId: string
 ): Promise<boolean> {
-  const response = await fetch(
-    `${getBaseUrl()}/account/${accountId}/favorite?api_key=${getApiKey()}&session_id=${encodeURIComponent(sessionId)}`,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        media_type: mediaType,
-        media_id: mediaId,
-        favorite,
-      }),
-    }
-  );
+  const response = await tmdbFetch(`/account/${accountId}/favorite?session_id=${encodeURIComponent(sessionId)}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      media_type: mediaType,
+      media_id: mediaId,
+      favorite,
+    }),
+  });
   const data = await response.json();
   return data.success;
 }
@@ -249,9 +233,7 @@ export async function getMovieAccountStates(
   movieId: number,
   sessionId: string
 ): Promise<{ rated: number | false; watchlist: boolean; favorite: boolean }> {
-  const response = await fetch(
-    `${getBaseUrl()}/movie/${movieId}/account_states?api_key=${getApiKey()}&session_id=${encodeURIComponent(sessionId)}`
-  );
+  const response = await tmdbFetch(`/movie/${movieId}/account_states?session_id=${encodeURIComponent(sessionId)}`);
   const data = await response.json();
   return {
     rated: data.rated ? data.rated.value : false,
@@ -265,9 +247,7 @@ export async function getTVAccountStates(
   tvId: number,
   sessionId: string
 ): Promise<{ rated: number | false; watchlist: boolean; favorite: boolean }> {
-  const response = await fetch(
-    `${getBaseUrl()}/tv/${tvId}/account_states?api_key=${getApiKey()}&session_id=${encodeURIComponent(sessionId)}`
-  );
+  const response = await tmdbFetch(`/tv/${tvId}/account_states?session_id=${encodeURIComponent(sessionId)}`);
   const data = await response.json();
   return {
     rated: data.rated ? data.rated.value : false,

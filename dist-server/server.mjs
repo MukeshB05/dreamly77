@@ -1,5 +1,6 @@
 // server.ts
 import express from "express";
+import dns from "node:dns";
 import path from "node:path";
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -16,53 +17,154 @@ function readEnv(name) {
   }
   return "";
 }
+function cleanValue(raw) {
+  return raw.trim().replace(/^['"]|['"]$/g, "").replace(/^Bearer\s+/i, "").trim();
+}
 function getApiKey() {
-  const raw = readEnv("TMDB_API_KEY");
-  const key = raw.trim().replace(/^['"]|['"]$/g, "");
+  const raw = readEnv("TMDB_READ_ACCESS_TOKEN") || readEnv("TMDB_API_KEY");
+  const key = cleanValue(raw);
   if (!key && !warnedMissingKey && typeof window === "undefined") {
     warnedMissingKey = true;
     console.warn(
-      "[d7world] TMDB_API_KEY is not set. Add it in your host environment variables and restart."
+      "[d7world] TMDB_API_KEY (or TMDB_READ_ACCESS_TOKEN) is not set. Add it in your host environment variables and restart."
     );
   }
   return key;
+}
+function isBearerToken(token) {
+  if (!token) return false;
+  return token.startsWith("eyJ") || token.split(".").length === 3;
 }
 function getBaseUrl() {
   const raw = readEnv("TMDB_BASE_URL") || "https://api.themoviedb.org/3";
   return raw.trim().replace(/^['"]|['"]$/g, "").replace(/\/+$/, "");
 }
+function getTmdbAuth(rawUrl, keyOverride) {
+  const token = keyOverride !== void 0 ? cleanValue(keyOverride) : getApiKey();
+  if (!token) {
+    return { url: rawUrl, headers: {}, mode: "none" };
+  }
+  if (isBearerToken(token)) {
+    return {
+      url: rawUrl,
+      headers: { Authorization: `Bearer ${token}` },
+      mode: "bearer"
+    };
+  }
+  const sep = rawUrl.includes("?") ? "&" : "?";
+  return {
+    url: `${rawUrl}${sep}api_key=${encodeURIComponent(token)}`,
+    headers: {},
+    mode: "api_key"
+  };
+}
 
 // src/lib/tmdb.ts
+var CACHE_TTL_MS = 5 * 60 * 1e3;
+var MAX_CACHE_ENTRIES = 200;
+var NETWORK_COOLDOWN_MS = 15 * 1e3;
+var AUTH_COOLDOWN_MS = 60 * 1e3;
+var REQUEST_TIMEOUT_MS = 7e3;
+var responseCache = /* @__PURE__ */ new Map();
+var inFlightRequests = /* @__PURE__ */ new Map();
 var warnedUnauthorized = false;
+var lastNetworkWarnAt = 0;
+var cooldownUntil = 0;
+var lastKeyFingerprint = "";
+function getKeyFingerprint(apiKey) {
+  return `${apiKey.length}:${apiKey.slice(0, 4)}:${apiKey.slice(-4)}`;
+}
+function setCached(cacheKey, data) {
+  if (responseCache.size >= MAX_CACHE_ENTRIES) {
+    const oldestKey = responseCache.keys().next().value;
+    if (oldestKey !== void 0) responseCache.delete(oldestKey);
+  }
+  responseCache.set(cacheKey, { data, expiresAt: Date.now() + CACHE_TTL_MS });
+}
+function formatFetchError(error) {
+  if (error instanceof Error) {
+    const cause = error.cause;
+    if (cause?.code) return cause.code;
+    if (cause?.name) return cause.name;
+    return error.message;
+  }
+  return "network error";
+}
 async function fetchTMDB(endpoint, params = {}) {
   const apiKey = getApiKey();
   if (!apiKey) {
     return getFallbackForEndpoint(endpoint);
   }
-  const searchParams = new URLSearchParams({
-    api_key: apiKey,
-    ...params
-  });
-  try {
-    const response = await fetch(`${getBaseUrl()}${endpoint}?${searchParams}`);
-    if (!response.ok) {
-      if (response.status === 401) {
-        if (!warnedUnauthorized) {
-          warnedUnauthorized = true;
-          console.warn(
-            "[d7world] TMDB API returned 401 Unauthorized. Check that TMDB_API_KEY is a valid 32-character TMDB v3 API key."
-          );
-        }
-      } else {
-        console.warn(`TMDB API Error: ${response.status} for ${endpoint}`);
-      }
-      return getFallbackForEndpoint(endpoint);
-    }
-    return response.json();
-  } catch (error) {
-    console.warn(`TMDB fetch failed for ${endpoint}:`, error);
+  const fingerprint = getKeyFingerprint(apiKey);
+  if (fingerprint !== lastKeyFingerprint) {
+    lastKeyFingerprint = fingerprint;
+    warnedUnauthorized = false;
+    cooldownUntil = 0;
+    responseCache.clear();
+  }
+  const sortedParams = new URLSearchParams(
+    Object.entries(params).sort(([a], [b]) => a.localeCompare(b))
+  );
+  const cacheKey = `${getBaseUrl()}${endpoint}?${sortedParams.toString()}`;
+  const cached = responseCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.data;
+  }
+  if (Date.now() < cooldownUntil) {
     return getFallbackForEndpoint(endpoint);
   }
+  const pending = inFlightRequests.get(cacheKey);
+  if (pending) {
+    return pending;
+  }
+  const searchParams = new URLSearchParams(params);
+  const queryStr = searchParams.toString();
+  const baseEndpointUrl = `${getBaseUrl()}${endpoint}${queryStr ? `?${queryStr}` : ""}`;
+  const auth = getTmdbAuth(baseEndpointUrl, apiKey);
+  const requestPromise = (async () => {
+    try {
+      const signal = typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function" ? AbortSignal.timeout(REQUEST_TIMEOUT_MS) : void 0;
+      const response = await fetch(auth.url, {
+        headers: {
+          Accept: "application/json",
+          ...auth.headers
+        },
+        signal
+      });
+      if (!response.ok) {
+        if (response.status === 401) {
+          cooldownUntil = Date.now() + AUTH_COOLDOWN_MS;
+          if (!warnedUnauthorized) {
+            warnedUnauthorized = true;
+            console.warn(
+              "[d7world] TMDB API returned 401 Unauthorized. Check that TMDB_API_KEY is a valid TMDB v3 API key (32 chars) or v4 Read Access Token (JWT)."
+            );
+          }
+        } else {
+          console.warn(`[d7world] TMDB API Error: ${response.status} for ${endpoint}`);
+        }
+        return getFallbackForEndpoint(endpoint);
+      }
+      const data = await response.json();
+      cooldownUntil = 0;
+      setCached(cacheKey, data);
+      return data;
+    } catch (error) {
+      cooldownUntil = Date.now() + NETWORK_COOLDOWN_MS;
+      const now = Date.now();
+      if (now - lastNetworkWarnAt > NETWORK_COOLDOWN_MS) {
+        lastNetworkWarnAt = now;
+        console.warn(
+          `[d7world] TMDB connection error for ${endpoint}: ${formatFetchError(error)}. Retrying after brief cooldown.`
+        );
+      }
+      return getFallbackForEndpoint(endpoint);
+    } finally {
+      inFlightRequests.delete(cacheKey);
+    }
+  })();
+  inFlightRequests.set(cacheKey, requestPromise);
+  return requestPromise;
 }
 function getFallbackForEndpoint(endpoint) {
   if (endpoint.includes("/trending/") || endpoint.includes("/popular") || endpoint.includes("/top_rated") || endpoint.includes("/now_playing") || endpoint.includes("/airing_today") || endpoint.includes("/on_the_air") || endpoint.includes("/upcoming") || endpoint.includes("/discover") || endpoint.includes("/search") || endpoint.includes("/recommendations") || endpoint.includes("/similar")) {
@@ -1091,10 +1193,19 @@ async function getDynamicCategories() {
 }
 
 // src/lib/auth.ts
+async function tmdbFetch(path2, init) {
+  const { url, headers } = getTmdbAuth(`${getBaseUrl()}${path2}`);
+  return fetch(url, {
+    ...init,
+    headers: {
+      Accept: "application/json",
+      ...headers,
+      ...init?.headers || {}
+    }
+  });
+}
 async function createRequestToken() {
-  const response = await fetch(
-    `${getBaseUrl()}/authentication/token/new?api_key=${getApiKey()}`
-  );
+  const response = await tmdbFetch("/authentication/token/new");
   const data = await response.json();
   if (!data.success) {
     throw new Error(data.status_message || "Failed to create request token");
@@ -1102,18 +1213,15 @@ async function createRequestToken() {
   return data.request_token;
 }
 async function validateWithLogin(username, password, requestToken) {
-  const response = await fetch(
-    `${getBaseUrl()}/authentication/token/validate_with_login?api_key=${getApiKey()}`,
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        username,
-        password,
-        request_token: requestToken
-      })
-    }
-  );
+  const response = await tmdbFetch("/authentication/token/validate_with_login", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      username,
+      password,
+      request_token: requestToken
+    })
+  });
   const data = await response.json();
   if (!data.success) {
     throw new Error(data.status_message || "Invalid username or password");
@@ -1121,14 +1229,11 @@ async function validateWithLogin(username, password, requestToken) {
   return data.request_token;
 }
 async function createSession(requestToken) {
-  const response = await fetch(
-    `${getBaseUrl()}/authentication/session/new?api_key=${getApiKey()}`,
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ request_token: requestToken })
-    }
-  );
+  const response = await tmdbFetch("/authentication/session/new", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ request_token: requestToken })
+  });
   const data = await response.json();
   if (!data.success) {
     throw new Error(data.status_message || "Failed to create session");
@@ -1136,9 +1241,7 @@ async function createSession(requestToken) {
   return data.session_id;
 }
 async function getAccountDetails(sessionId) {
-  const response = await fetch(
-    `${getBaseUrl()}/account?api_key=${getApiKey()}&session_id=${encodeURIComponent(sessionId)}`
-  );
+  const response = await tmdbFetch(`/account?session_id=${encodeURIComponent(sessionId)}`);
   const data = await response.json();
   if (data.status_code) {
     throw new Error(data.status_message || "Failed to get account details");
@@ -1146,93 +1249,74 @@ async function getAccountDetails(sessionId) {
   return data;
 }
 async function deleteSession(sessionId) {
-  const response = await fetch(
-    `${getBaseUrl()}/authentication/session?api_key=${getApiKey()}`,
-    {
-      method: "DELETE",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ session_id: sessionId })
-    }
-  );
+  const response = await tmdbFetch("/authentication/session", {
+    method: "DELETE",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ session_id: sessionId })
+  });
   const data = await response.json();
   return data.success;
 }
 async function rateMovie(movieId, rating, sessionId) {
-  const response = await fetch(
-    `${getBaseUrl()}/movie/${movieId}/rating?api_key=${getApiKey()}&session_id=${encodeURIComponent(sessionId)}`,
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ value: rating })
-    }
-  );
+  const response = await tmdbFetch(`/movie/${movieId}/rating?session_id=${encodeURIComponent(sessionId)}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ value: rating })
+  });
   const data = await response.json();
   return data.success;
 }
 async function deleteMovieRating(movieId, sessionId) {
-  const response = await fetch(
-    `${getBaseUrl()}/movie/${movieId}/rating?api_key=${getApiKey()}&session_id=${encodeURIComponent(sessionId)}`,
-    { method: "DELETE" }
-  );
+  const response = await tmdbFetch(`/movie/${movieId}/rating?session_id=${encodeURIComponent(sessionId)}`, {
+    method: "DELETE"
+  });
   const data = await response.json();
   return data.success;
 }
 async function rateTVShow(tvId, rating, sessionId) {
-  const response = await fetch(
-    `${getBaseUrl()}/tv/${tvId}/rating?api_key=${getApiKey()}&session_id=${encodeURIComponent(sessionId)}`,
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ value: rating })
-    }
-  );
+  const response = await tmdbFetch(`/tv/${tvId}/rating?session_id=${encodeURIComponent(sessionId)}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ value: rating })
+  });
   const data = await response.json();
   return data.success;
 }
 async function deleteTVRating(tvId, sessionId) {
-  const response = await fetch(
-    `${getBaseUrl()}/tv/${tvId}/rating?api_key=${getApiKey()}&session_id=${encodeURIComponent(sessionId)}`,
-    { method: "DELETE" }
-  );
+  const response = await tmdbFetch(`/tv/${tvId}/rating?session_id=${encodeURIComponent(sessionId)}`, {
+    method: "DELETE"
+  });
   const data = await response.json();
   return data.success;
 }
 async function addToWatchlist(accountId, mediaType, mediaId, watchlist, sessionId) {
-  const response = await fetch(
-    `${getBaseUrl()}/account/${accountId}/watchlist?api_key=${getApiKey()}&session_id=${encodeURIComponent(sessionId)}`,
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        media_type: mediaType,
-        media_id: mediaId,
-        watchlist
-      })
-    }
-  );
+  const response = await tmdbFetch(`/account/${accountId}/watchlist?session_id=${encodeURIComponent(sessionId)}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      media_type: mediaType,
+      media_id: mediaId,
+      watchlist
+    })
+  });
   const data = await response.json();
   return data.success;
 }
 async function addToFavorites(accountId, mediaType, mediaId, favorite, sessionId) {
-  const response = await fetch(
-    `${getBaseUrl()}/account/${accountId}/favorite?api_key=${getApiKey()}&session_id=${encodeURIComponent(sessionId)}`,
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        media_type: mediaType,
-        media_id: mediaId,
-        favorite
-      })
-    }
-  );
+  const response = await tmdbFetch(`/account/${accountId}/favorite?session_id=${encodeURIComponent(sessionId)}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      media_type: mediaType,
+      media_id: mediaId,
+      favorite
+    })
+  });
   const data = await response.json();
   return data.success;
 }
 async function getMovieAccountStates(movieId, sessionId) {
-  const response = await fetch(
-    `${getBaseUrl()}/movie/${movieId}/account_states?api_key=${getApiKey()}&session_id=${encodeURIComponent(sessionId)}`
-  );
+  const response = await tmdbFetch(`/movie/${movieId}/account_states?session_id=${encodeURIComponent(sessionId)}`);
   const data = await response.json();
   return {
     rated: data.rated ? data.rated.value : false,
@@ -1241,9 +1325,7 @@ async function getMovieAccountStates(movieId, sessionId) {
   };
 }
 async function getTVAccountStates(tvId, sessionId) {
-  const response = await fetch(
-    `${getBaseUrl()}/tv/${tvId}/account_states?api_key=${getApiKey()}&session_id=${encodeURIComponent(sessionId)}`
-  );
+  const response = await tmdbFetch(`/tv/${tvId}/account_states?session_id=${encodeURIComponent(sessionId)}`);
   const data = await response.json();
   return {
     rated: data.rated ? data.rated.value : false,
@@ -1253,6 +1335,7 @@ async function getTVAccountStates(tvId, sessionId) {
 }
 
 // server.ts
+dns.setDefaultResultOrder("ipv4first");
 var __dirname = path.dirname(fileURLToPath(import.meta.url));
 var isProd = process.env.NODE_ENV === "production";
 var PORT = Number(process.env.PORT || 3e3);
@@ -1261,22 +1344,26 @@ async function startServer() {
   app.use(express.json());
   app.get("/api/health", async (_req, res) => {
     const key = getApiKey();
+    const auth = getTmdbAuth(`${getBaseUrl()}/configuration`, key);
     const result = {
       keyPresent: key.length > 0,
       keyLength: key.length,
+      authMode: auth.mode,
       tmdbStatus: null,
       tmdbOk: false
     };
     if (key) {
       try {
-        const r = await fetch(`${getBaseUrl()}/configuration?api_key=${key}`);
+        const r = await fetch(auth.url, {
+          headers: { Accept: "application/json", ...auth.headers }
+        });
         result.tmdbStatus = r.status;
         result.tmdbOk = r.ok;
       } catch (err) {
         result.error = err instanceof Error ? err.message : "fetch failed";
       }
     }
-    result.hint = !result.keyPresent ? "TMDB_API_KEY is not set in environment variables. Add a valid 32-character TMDB v3 API key and restart." : result.tmdbOk ? "Key works." : `Key is present (${result.keyLength} chars) but TMDB rejected it (HTTP ${result.tmdbStatus ?? "error"}). A valid TMDB v3 API key is 32 characters long.`;
+    result.hint = !result.keyPresent ? "TMDB_API_KEY (or TMDB_READ_ACCESS_TOKEN) is not set. Add a valid TMDB v3 API key (32 chars) or v4 Read Access Token (JWT) and restart." : result.tmdbOk ? `Key works (using ${auth.mode} authentication).` : `Credential is present (${result.keyLength} chars, mode: ${auth.mode}) but TMDB rejected it (HTTP ${result.tmdbStatus ?? "error"}).`;
     res.set("Cache-Control", "no-store").json(result);
   });
   app.get("/api/page/home", async (_req, res) => {
@@ -1531,7 +1618,8 @@ async function startServer() {
     const apiKey = getApiKey();
     if (!apiKey) return res.json({ logo: null });
     try {
-      const r = await fetch(`${getBaseUrl()}/${type}/${id}/images?api_key=${apiKey}`);
+      const auth = getTmdbAuth(`${getBaseUrl()}/${type}/${id}/images`, apiKey);
+      const r = await fetch(auth.url, { headers: { Accept: "application/json", ...auth.headers } });
       if (!r.ok) return res.json({ logo: null });
       const data = await r.json();
       const englishLogo = data.logos?.find((l) => l.iso_639_1 === "en");
@@ -1555,7 +1643,8 @@ async function startServer() {
     const apiKey = getApiKey();
     if (!apiKey) return res.json({ results: [], page: Number(page), total_pages: 0, total_results: 0 });
     try {
-      const r = await fetch(`${getBaseUrl()}/${type}/${id}/${source}?api_key=${apiKey}&page=${page}`);
+      const auth = getTmdbAuth(`${getBaseUrl()}/${type}/${id}/${source}?page=${page}`, apiKey);
+      const r = await fetch(auth.url, { headers: { Accept: "application/json", ...auth.headers } });
       if (!r.ok) return res.json({ results: [], page: Number(page), total_pages: 0, total_results: 0 });
       const data = await r.json();
       return res.json({
@@ -1574,7 +1663,8 @@ async function startServer() {
     const apiKey = getApiKey();
     if (!apiKey) return res.status(404).json({ error: "Person unavailable" });
     try {
-      const r = await fetch(`${getBaseUrl()}/person/${personId}?api_key=${apiKey}&append_to_response=combined_credits,images`);
+      const auth = getTmdbAuth(`${getBaseUrl()}/person/${personId}?append_to_response=combined_credits,images`, apiKey);
+      const r = await fetch(auth.url, { headers: { Accept: "application/json", ...auth.headers } });
       if (!r.ok) return res.status(404).json({ error: "Person not found" });
       return res.json(await r.json());
     } catch {
@@ -1590,7 +1680,8 @@ async function startServer() {
     const apiKey = getApiKey();
     if (!apiKey) return res.status(404).json({ error: "No trailer found" });
     try {
-      const r = await fetch(`${getBaseUrl()}/${mediaType}/${id}/videos?api_key=${apiKey}`);
+      const auth = getTmdbAuth(`${getBaseUrl()}/${mediaType}/${id}/videos`, apiKey);
+      const r = await fetch(auth.url, { headers: { Accept: "application/json", ...auth.headers } });
       if (!r.ok) return res.status(404).json({ error: "No trailer found" });
       const data = await r.json();
       const videos = Array.isArray(data?.results) ? data.results : [];
@@ -1662,9 +1753,11 @@ async function startServer() {
       if (!segment) return res.status(400).json({ error: "Invalid list type" });
       const apiKey = getApiKey();
       if (!apiKey) return res.json({ results: [], total_pages: 0, total_results: 0, page: Number(page) });
-      const r = await fetch(
-        `${getBaseUrl()}/account/${accountId}/${segment}/${mediaType}?api_key=${apiKey}&session_id=${encodeURIComponent(sessionId)}&sort_by=created_at.desc&page=${page}`
+      const auth = getTmdbAuth(
+        `${getBaseUrl()}/account/${accountId}/${segment}/${mediaType}?session_id=${encodeURIComponent(sessionId)}&sort_by=created_at.desc&page=${page}`,
+        apiKey
       );
+      const r = await fetch(auth.url, { headers: { Accept: "application/json", ...auth.headers } });
       if (!r.ok) return res.json({ results: [], total_pages: 0, total_results: 0, page: Number(page) });
       return res.json(await r.json());
     } catch {
