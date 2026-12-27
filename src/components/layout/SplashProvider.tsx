@@ -46,16 +46,6 @@ export function SplashProvider({ children }: { children: React.ReactNode }) {
 
   return (
     <>
-      <style jsx global>{`
-        @keyframes splashFadeOut {
-          from { opacity: 1; }
-          to { opacity: 0; }
-        }
-        .splash-fade-out {
-          animation: splashFadeOut 1s ease-in-out forwards;
-        }
-      `}</style>
-
       {showSplash && (
         <div
           className={`fixed inset-0 w-screen h-screen bg-black z-[9999999] ${

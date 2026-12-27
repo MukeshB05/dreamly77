@@ -4,12 +4,12 @@
   "author": "mukeshb05",
   "description": "A beautiful movie and TV show discovery app powered by TMDB",
   "private": true,
+  "type": "module",
   "scripts": {
-    "dev": "next dev -p 3000 -H 0.0.0.0",
-    "build": "next build",
-    "start": "next start",
-    "lint": "next lint",
-    "pages:build": "npx @cloudflare/next-on-pages"
+    "dev": "tsx server.ts",
+    "build": "vite build && esbuild server.ts --bundle --platform=node --format=esm --packages=external --outfile=dist-server/server.mjs",
+    "start": "node dist-server/server.mjs",
+    "lint": "tsc --noEmit"
   },
   "keywords": [
     "movies",
@@ -20,15 +20,21 @@
   "license": "MIT",
   "dependencies": {
     "@tabler/icons-react": "^3.37.1",
+    "@types/express": "^5.0.6",
+    "@vitejs/plugin-react": "^6.4.0",
     "clsx": "^2.1.1",
+    "esbuild": "^0.28.2",
+    "express": "^5.3.0",
     "framer-motion": "^11.11.9",
-    "next": "^14.2.15",
     "plyr": "^3.8.4",
     "plyr-react": "^6.0.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
+    "react-router-dom": "^7.18.8",
     "swiper": "^12.1.2",
-    "tailwind-merge": "^2.5.4"
+    "tailwind-merge": "^2.5.4",
+    "tsx": "^4.23.16",
+    "vite": "^8.4.6"
   },
   "devDependencies": {
     "@types/node": "^22.7.5",

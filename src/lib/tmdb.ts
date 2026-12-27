@@ -27,9 +27,7 @@ async function fetchTMDB<T>(endpoint: string, params: Record<string, string> = {
   });
 
   try {
-    const response = await fetch(`${getBaseUrl()}${endpoint}?${searchParams}`, {
-      next: { revalidate: 3600 },
-    });
+    const response = await fetch(`${getBaseUrl()}${endpoint}?${searchParams}`);
 
     if (!response.ok) {
       if (response.status === 401) {

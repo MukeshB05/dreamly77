@@ -1,4 +1,9 @@
-const rawSiteUrl = (process.env.NEXT_PUBLIC_SITE_URL || '')
+const envObj =
+  (typeof import.meta !== 'undefined' && import.meta.env) ||
+  (typeof process !== 'undefined' && process.env) ||
+  {};
+
+const rawSiteUrl = String(envObj.VITE_SITE_URL || envObj.NEXT_PUBLIC_SITE_URL || '')
   .trim()
   .replace(/^['"]|['"]$/g, '');
 
