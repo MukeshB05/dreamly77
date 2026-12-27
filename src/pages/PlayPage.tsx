@@ -96,14 +96,14 @@ function PlayContent() {
 
   // Fetch trailer
   useEffect(() => {
-    if (!id || !mediaType) {
+    if (!id || !/^\d+$/.test(id) || (mediaType !== 'movie' && mediaType !== 'tv')) {
       setError('Invalid media parameters');
       setIsLoading(false);
       return;
     }
 
     setMediaInfo({
-      id: parseInt(id),
+      id: parseInt(id, 10),
       title: title || 'Unknown',
       poster_path: poster || null,
       backdrop_path: backdrop || null,
@@ -114,11 +114,14 @@ function PlayContent() {
     setIsLoading(true);
     const fetchTrailer = async () => {
       try {
-        const response = await fetch(`/api/trailer?mediaType=${mediaType}&id=${id}`);
+        const response = await fetch(`/api/trailer?mediaType=${encodeURIComponent(mediaType)}&id=${encodeURIComponent(id)}`);
         if (!response.ok) {
           throw new Error('No trailer available');
         }
         const data = await response.json();
+        if (typeof data?.key !== 'string' || !/^[A-Za-z0-9_-]{6,20}$/.test(data.key)) {
+          throw new Error('Invalid trailer key');
+        }
         setVideoKey(data.key);
       } catch {
         setError('No trailer available for this title');

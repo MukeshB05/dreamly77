@@ -78,7 +78,7 @@ export async function createSession(requestToken: string): Promise<string> {
 // Get account details
 export async function getAccountDetails(sessionId: string): Promise<TMDBUser> {
   const response = await fetch(
-    `${getBaseUrl()}/account?api_key=${getApiKey()}&session_id=${sessionId}`
+    `${getBaseUrl()}/account?api_key=${getApiKey()}&session_id=${encodeURIComponent(sessionId)}`
   );
   const data = await response.json();
   if (data.status_code) {
@@ -103,11 +103,13 @@ export async function deleteSession(sessionId: string): Promise<boolean> {
 
 // Get avatar URL
 export function getAvatarUrl(user: TMDBUser): string {
-  if (user?.avatar?.tmdb?.avatar_path) {
-    return `https://image.tmdb.org/t/p/w185${user.avatar.tmdb.avatar_path}`;
+  const avatarPath = user?.avatar?.tmdb?.avatar_path;
+  if (avatarPath && avatarPath.startsWith('/')) {
+    return `https://image.tmdb.org/t/p/w185${avatarPath}`;
   }
-  if (user?.avatar?.gravatar?.hash) {
-    return `https://www.gravatar.com/avatar/${user.avatar.gravatar.hash}?s=185`;
+  const hash = user?.avatar?.gravatar?.hash;
+  if (hash && /^[a-f0-9]+$/i.test(hash)) {
+    return `https://www.gravatar.com/avatar/${hash}?s=185`;
   }
   return '/logo.png';
 }
@@ -119,7 +121,7 @@ export async function rateMovie(
   sessionId: string
 ): Promise<boolean> {
   const response = await fetch(
-    `${getBaseUrl()}/movie/${movieId}/rating?api_key=${getApiKey()}&session_id=${sessionId}`,
+    `${getBaseUrl()}/movie/${movieId}/rating?api_key=${getApiKey()}&session_id=${encodeURIComponent(sessionId)}`,
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -136,7 +138,7 @@ export async function deleteMovieRating(
   sessionId: string
 ): Promise<boolean> {
   const response = await fetch(
-    `${getBaseUrl()}/movie/${movieId}/rating?api_key=${getApiKey()}&session_id=${sessionId}`,
+    `${getBaseUrl()}/movie/${movieId}/rating?api_key=${getApiKey()}&session_id=${encodeURIComponent(sessionId)}`,
     { method: 'DELETE' }
   );
   const data = await response.json();
@@ -150,7 +152,7 @@ export async function rateTVShow(
   sessionId: string
 ): Promise<boolean> {
   const response = await fetch(
-    `${getBaseUrl()}/tv/${tvId}/rating?api_key=${getApiKey()}&session_id=${sessionId}`,
+    `${getBaseUrl()}/tv/${tvId}/rating?api_key=${getApiKey()}&session_id=${encodeURIComponent(sessionId)}`,
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -167,7 +169,7 @@ export async function deleteTVRating(
   sessionId: string
 ): Promise<boolean> {
   const response = await fetch(
-    `${getBaseUrl()}/tv/${tvId}/rating?api_key=${getApiKey()}&session_id=${sessionId}`,
+    `${getBaseUrl()}/tv/${tvId}/rating?api_key=${getApiKey()}&session_id=${encodeURIComponent(sessionId)}`,
     { method: 'DELETE' }
   );
   const data = await response.json();
@@ -183,7 +185,7 @@ export async function rateEpisode(
   sessionId: string
 ): Promise<boolean> {
   const response = await fetch(
-    `${getBaseUrl()}/tv/${tvId}/season/${seasonNumber}/episode/${episodeNumber}/rating?api_key=${getApiKey()}&session_id=${sessionId}`,
+    `${getBaseUrl()}/tv/${tvId}/season/${seasonNumber}/episode/${episodeNumber}/rating?api_key=${getApiKey()}&session_id=${encodeURIComponent(sessionId)}`,
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -203,7 +205,7 @@ export async function addToWatchlist(
   sessionId: string
 ): Promise<boolean> {
   const response = await fetch(
-    `${getBaseUrl()}/account/${accountId}/watchlist?api_key=${getApiKey()}&session_id=${sessionId}`,
+    `${getBaseUrl()}/account/${accountId}/watchlist?api_key=${getApiKey()}&session_id=${encodeURIComponent(sessionId)}`,
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -227,7 +229,7 @@ export async function addToFavorites(
   sessionId: string
 ): Promise<boolean> {
   const response = await fetch(
-    `${getBaseUrl()}/account/${accountId}/favorite?api_key=${getApiKey()}&session_id=${sessionId}`,
+    `${getBaseUrl()}/account/${accountId}/favorite?api_key=${getApiKey()}&session_id=${encodeURIComponent(sessionId)}`,
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -248,7 +250,7 @@ export async function getMovieAccountStates(
   sessionId: string
 ): Promise<{ rated: number | false; watchlist: boolean; favorite: boolean }> {
   const response = await fetch(
-    `${getBaseUrl()}/movie/${movieId}/account_states?api_key=${getApiKey()}&session_id=${sessionId}`
+    `${getBaseUrl()}/movie/${movieId}/account_states?api_key=${getApiKey()}&session_id=${encodeURIComponent(sessionId)}`
   );
   const data = await response.json();
   return {
@@ -264,7 +266,7 @@ export async function getTVAccountStates(
   sessionId: string
 ): Promise<{ rated: number | false; watchlist: boolean; favorite: boolean }> {
   const response = await fetch(
-    `${getBaseUrl()}/tv/${tvId}/account_states?api_key=${getApiKey()}&session_id=${sessionId}`
+    `${getBaseUrl()}/tv/${tvId}/account_states?api_key=${getApiKey()}&session_id=${encodeURIComponent(sessionId)}`
   );
   const data = await response.json();
   return {

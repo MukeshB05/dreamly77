@@ -1,8 +1,11 @@
 import express, { type Request, type Response } from 'express';
+import dns from 'node:dns';
 import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { getApiKey, getBaseUrl } from './src/lib/env';
+
+dns.setDefaultResultOrder('ipv4first');
 import {
   getTrending,
   getPopularMovies,
@@ -541,7 +544,15 @@ async function startServer() {
       if (!accountId || !mediaType || !mediaId || typeof favorite !== 'boolean' || !sessionId) {
         return res.status(400).json({ error: 'Missing required fields' });
       }
-      const success = await addToFavorites(Number(accountId), mediaType, Number(mediaId), favorite, sessionId);
+      if (mediaType !== 'movie' && mediaType !== 'tv') {
+        return res.status(400).json({ error: 'Invalid media type' });
+      }
+      const accId = Number(accountId);
+      const id = Number(mediaId);
+      if (!Number.isInteger(accId) || accId <= 0 || !Number.isInteger(id) || id <= 0) {
+        return res.status(400).json({ error: 'Invalid accountId or mediaId' });
+      }
+      const success = await addToFavorites(accId, mediaType, id, favorite, String(sessionId));
       return res.json({ success });
     } catch {
       return res.status(500).json({ error: 'Failed to update favorite' });
@@ -554,7 +565,15 @@ async function startServer() {
       if (!accountId || !mediaType || !mediaId || typeof watchlist !== 'boolean' || !sessionId) {
         return res.status(400).json({ error: 'Missing required fields' });
       }
-      const success = await addToWatchlist(Number(accountId), mediaType, Number(mediaId), watchlist, sessionId);
+      if (mediaType !== 'movie' && mediaType !== 'tv') {
+        return res.status(400).json({ error: 'Invalid media type' });
+      }
+      const accId = Number(accountId);
+      const id = Number(mediaId);
+      if (!Number.isInteger(accId) || accId <= 0 || !Number.isInteger(id) || id <= 0) {
+        return res.status(400).json({ error: 'Invalid accountId or mediaId' });
+      }
+      const success = await addToWatchlist(accId, mediaType, id, watchlist, String(sessionId));
       return res.json({ success });
     } catch {
       return res.status(500).json({ error: 'Failed to update watchlist' });

@@ -577,7 +577,12 @@ export async function onRequest(context: PagesContext): Promise<Response> {
       if (mediaType !== 'movie' && mediaType !== 'tv') {
         return json({ error: 'Invalid media type' }, 400);
       }
-      const success = await addToFavorites(Number(accountId), mediaType, Number(mediaId), favorite, String(sessionId));
+      const accId = Number(accountId);
+      const id = Number(mediaId);
+      if (!Number.isInteger(accId) || accId <= 0 || !Number.isInteger(id) || id <= 0) {
+        return json({ error: 'Invalid accountId or mediaId' }, 400);
+      }
+      const success = await addToFavorites(accId, mediaType, id, favorite, String(sessionId));
       return json({ success });
     } catch {
       return json({ error: 'Failed to update favorite' }, 500);
@@ -593,7 +598,12 @@ export async function onRequest(context: PagesContext): Promise<Response> {
       if (mediaType !== 'movie' && mediaType !== 'tv') {
         return json({ error: 'Invalid media type' }, 400);
       }
-      const success = await addToWatchlist(Number(accountId), mediaType, Number(mediaId), watchlist, String(sessionId));
+      const accId = Number(accountId);
+      const id = Number(mediaId);
+      if (!Number.isInteger(accId) || accId <= 0 || !Number.isInteger(id) || id <= 0) {
+        return json({ error: 'Invalid accountId or mediaId' }, 400);
+      }
+      const success = await addToWatchlist(accId, mediaType, id, watchlist, String(sessionId));
       return json({ success });
     } catch {
       return json({ error: 'Failed to update watchlist' }, 500);

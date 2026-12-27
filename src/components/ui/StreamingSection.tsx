@@ -284,23 +284,27 @@ export function StreamingSection({
   // Save progress from external player messages (like vidsrc.su)
   const saveExternalProgress = useCallback(
     (progressData: any) => {
-      if (!mediaId || !mediaType) return;
+      if (!mediaId || !mediaType || typeof progressData !== 'object') return;
 
-      const id = progressData.id ? parseInt(progressData.id) : mediaId;
-      const type = progressData.type || mediaType;
-      const currentTime =
-        progressData.currentTime || progressData.time || progressData.seconds || 0;
-      const duration =
-        progressData.duration || progressData.totalTime || progressData.total_time || 0;
-      const progress =
-        progressData.progress ||
-        (duration > 0 ? Math.round((currentTime / duration) * 100) : 0) ||
-        0;
+      const parsedId = progressData.id ? parseInt(String(progressData.id), 10) : mediaId;
+      const id = Number.isInteger(parsedId) && parsedId > 0 ? parsedId : mediaId;
+      const type = progressData.type === 'movie' || progressData.type === 'tv' ? progressData.type : mediaType;
+      const rawCurrent = Number(progressData.currentTime ?? progressData.time ?? progressData.seconds ?? 0);
+      const rawDuration = Number(progressData.duration ?? progressData.totalTime ?? progressData.total_time ?? 0);
+      const currentTime = Number.isFinite(rawCurrent) && rawCurrent >= 0 ? rawCurrent : 0;
+      const duration = Number.isFinite(rawDuration) && rawDuration >= 0 ? rawDuration : 0;
+      const rawProgress = Number(progressData.progress);
+      const progress = Number.isFinite(rawProgress)
+        ? Math.max(0, Math.min(100, Math.round(rawProgress)))
+        : duration > 0
+          ? Math.max(0, Math.min(100, Math.round((currentTime / duration) * 100)))
+          : 0;
 
       try {
         const CONTINUE_WATCHING_KEY = `${site_name}-continuewatching`;
         const stored = localStorage.getItem(CONTINUE_WATCHING_KEY);
         let watchList: any[] = stored ? JSON.parse(stored) : [];
+        if (!Array.isArray(watchList)) watchList = [];
 
         const existingIndex = watchList.findIndex(
           (item) => item.id === id && item.type === type
@@ -337,9 +341,12 @@ export function StreamingSection({
     [mediaId, mediaType, title, posterPath, backdropPath, selectedSeason, selectedEpisode]
   );
 
-  // Listen for message events from iframe players (progress + ended)
+  // Listen for message events from the active player iframe only (progress + ended)
   useEffect(() => {
     const handleMessage = (event: MessageEvent) => {
+      const iframeWindow = playerIframeRef.current?.contentWindow;
+      if (!iframeWindow || event.source !== iframeWindow) return;
+
       let data: any;
       try {
         data = typeof event.data === 'string' ? JSON.parse(event.data) : event.data;
@@ -347,7 +354,7 @@ export function StreamingSection({
         return; // Ignore non-JSON data
       }
 
-      if (!data) return;
+      if (!data || typeof data !== 'object') return;
 
       if (data.type === 'MEDIA_DATA' && data.data) {
         saveExternalProgress(data.data);

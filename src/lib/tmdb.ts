@@ -13,7 +13,40 @@ import {
 import { getApiKey, getBaseUrl } from '@/lib/env';
 
 
+const CACHE_TTL_MS = 5 * 60 * 1000;
+const MAX_CACHE_ENTRIES = 200;
+const NETWORK_COOLDOWN_MS = 15 * 1000;
+const AUTH_COOLDOWN_MS = 60 * 1000;
+const REQUEST_TIMEOUT_MS = 7000;
+
+const responseCache = new Map<string, { data: unknown; expiresAt: number }>();
+const inFlightRequests = new Map<string, Promise<unknown>>();
 let warnedUnauthorized = false;
+let lastNetworkWarnAt = 0;
+let cooldownUntil = 0;
+let lastKeyFingerprint = '';
+
+function getKeyFingerprint(apiKey: string): string {
+  return `${apiKey.length}:${apiKey.slice(0, 4)}:${apiKey.slice(-4)}`;
+}
+
+function setCached(cacheKey: string, data: unknown): void {
+  if (responseCache.size >= MAX_CACHE_ENTRIES) {
+    const oldestKey = responseCache.keys().next().value;
+    if (oldestKey !== undefined) responseCache.delete(oldestKey);
+  }
+  responseCache.set(cacheKey, { data, expiresAt: Date.now() + CACHE_TTL_MS });
+}
+
+function formatFetchError(error: unknown): string {
+  if (error instanceof Error) {
+    const cause = (error as { cause?: { code?: string; name?: string; message?: string } }).cause;
+    if (cause?.code) return cause.code;
+    if (cause?.name) return cause.name;
+    return error.message;
+  }
+  return 'network error';
+}
 
 async function fetchTMDB<T>(endpoint: string, params: Record<string, string> = {}): Promise<T> {
   const apiKey = getApiKey();
@@ -21,33 +54,83 @@ async function fetchTMDB<T>(endpoint: string, params: Record<string, string> = {
     return getFallbackForEndpoint<T>(endpoint);
   }
 
+  const fingerprint = getKeyFingerprint(apiKey);
+  if (fingerprint !== lastKeyFingerprint) {
+    lastKeyFingerprint = fingerprint;
+    warnedUnauthorized = false;
+    cooldownUntil = 0;
+    responseCache.clear();
+  }
+
+  const sortedParams = new URLSearchParams(
+    Object.entries(params).sort(([a], [b]) => a.localeCompare(b))
+  );
+  const cacheKey = `${getBaseUrl()}${endpoint}?${sortedParams.toString()}`;
+
+  const cached = responseCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.data as T;
+  }
+
+  if (Date.now() < cooldownUntil) {
+    return getFallbackForEndpoint<T>(endpoint);
+  }
+
+  const pending = inFlightRequests.get(cacheKey);
+  if (pending) {
+    return pending as Promise<T>;
+  }
+
   const searchParams = new URLSearchParams({
     api_key: apiKey,
     ...params,
   });
 
-  try {
-    const response = await fetch(`${getBaseUrl()}${endpoint}?${searchParams}`);
+  const requestPromise = (async (): Promise<T> => {
+    try {
+      const signal =
+        typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+          ? AbortSignal.timeout(REQUEST_TIMEOUT_MS)
+          : undefined;
 
-    if (!response.ok) {
-      if (response.status === 401) {
-        if (!warnedUnauthorized) {
-          warnedUnauthorized = true;
-          console.warn(
-            '[d7world] TMDB API returned 401 Unauthorized. Check that TMDB_API_KEY is a valid 32-character TMDB v3 API key.'
-          );
+      const response = await fetch(`${getBaseUrl()}${endpoint}?${searchParams}`, { signal });
+
+      if (!response.ok) {
+        if (response.status === 401) {
+          cooldownUntil = Date.now() + AUTH_COOLDOWN_MS;
+          if (!warnedUnauthorized) {
+            warnedUnauthorized = true;
+            console.warn(
+              '[d7world] TMDB API returned 401 Unauthorized. Check that TMDB_API_KEY is a valid 32-character TMDB v3 API key.'
+            );
+          }
+        } else {
+          console.warn(`[d7world] TMDB API Error: ${response.status} for ${endpoint}`);
         }
-      } else {
-        console.warn(`TMDB API Error: ${response.status} for ${endpoint}`);
+        return getFallbackForEndpoint<T>(endpoint);
+      }
+
+      const data = (await response.json()) as T;
+      cooldownUntil = 0;
+      setCached(cacheKey, data);
+      return data;
+    } catch (error) {
+      cooldownUntil = Date.now() + NETWORK_COOLDOWN_MS;
+      const now = Date.now();
+      if (now - lastNetworkWarnAt > NETWORK_COOLDOWN_MS) {
+        lastNetworkWarnAt = now;
+        console.warn(
+          `[d7world] TMDB connection error for ${endpoint}: ${formatFetchError(error)}. Retrying after brief cooldown.`
+        );
       }
       return getFallbackForEndpoint<T>(endpoint);
+    } finally {
+      inFlightRequests.delete(cacheKey);
     }
+  })();
 
-    return response.json();
-  } catch (error) {
-    console.warn(`TMDB fetch failed for ${endpoint}:`, error);
-    return getFallbackForEndpoint<T>(endpoint);
-  }
+  inFlightRequests.set(cacheKey, requestPromise);
+  return requestPromise;
 }
 
 function getFallbackForEndpoint<T>(endpoint: string): T {
