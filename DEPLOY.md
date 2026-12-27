@@ -10,7 +10,7 @@ Environment variables:
 - Build command: `bun run build` (or `npm run build`)
 - Build output directory: `dist`
 - API backend: `functions/api/[[path]].ts` (automatically detected by Cloudflare Pages)
-- Config file: `wrangler.toml` (`pages_build_output_dir = "dist"`, `keep_vars = true`)
+- Config file: `wrangler.toml` (`pages_build_output_dir = "dist"`)
 
 ### Fixing Empty Content on `https://dreamly7.pages.dev`
 Open `https://dreamly7.pages.dev/api/health` to verify `keyPresent`, `authMode`, and `tmdbOk`.
